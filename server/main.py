@@ -58,6 +58,9 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, *, work
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
+            close = getattr(app.state.llm, "aclose", None)
+            if close is not None:
+                await close()
 
     app = FastAPI(title="叙脉 · 拆书", version="2.0.0", lifespan=lifespan)
     app.state.settings = cfg

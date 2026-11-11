@@ -214,7 +214,7 @@ def encrypted_zip_bytes():
     ("fake.txt", docx_bytes(), "不是文本"),
     ("fake.txt", b"%PDF-1.7 SECRET_BODY", "不是文本"),
     ("fake.txt", b"\x00\x01SECRET_BODY", "不是文本"),
-    ("bad.pdf", b"SECRET_BODY", "暂不支持"),
+    ("bad.mobi", b"SECRET_BODY", "暂不支持"),
 ])
 def test_invalid_upload_is_readable_422(client, filename, payload, message):
     response = client.post("/api/books", files={"file": (filename, payload)})

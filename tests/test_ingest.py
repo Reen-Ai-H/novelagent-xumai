@@ -44,7 +44,7 @@ def test_empty_text(text):
         split_chapters(text)
 
 
-@pytest.mark.parametrize("filename", ["novel.pdf", "novel.zip", "novel.exe"])
+@pytest.mark.parametrize("filename", ["novel.mobi", "novel.zip", "novel.exe"])
 def test_unsupported_extension(filename):
     with pytest.raises(IngestError, match="暂不支持"):
         decode_upload(filename, b"content")

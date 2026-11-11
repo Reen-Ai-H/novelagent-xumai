@@ -277,3 +277,12 @@ class RuntimeInfo(Model):
     provider: str
     model: str
     ready: bool
+
+
+class AnalysisEstimate(Model):
+    """粗估：约 0.7 token/汉字；包含切窗、综合及归并，不含重试和输出 token。"""
+
+    chapters: int = Field(ge=0)
+    chars: int = Field(ge=0)
+    calls: int = Field(ge=0)
+    prompt_tokens_estimate: int = Field(ge=0)

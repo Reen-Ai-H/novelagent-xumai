@@ -68,6 +68,10 @@ export interface ChapterPatch { title: string }
 // offset 按 Unicode 字符计数；含 emoji 时请勿直接使用 JS 字符串的 length。
 export interface ChapterSplit { offset: number; title?: string | null }
 export interface RuntimeInfo { provider: string; model: string; ready: boolean }
+// 约 0.7 token/汉字的粗估，不含重试和输出 token，非实际账单。
+export interface AnalysisEstimate {
+  chapters: number; chars: number; calls: number; prompt_tokens_estimate: number;
+}
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -105,6 +109,7 @@ export const api = {
     request<Job>(`/books/${id}/analyze?fresh=${fresh}`, { method: "POST" }),
   cancel: (id: string) => request<Book>(`/books/${id}/cancel`, { method: "POST" }),
   board: (id: string) => request<Board>(`/books/${id}/board`),
+  estimate: (id: string) => request<AnalysisEstimate>(`/books/${id}/estimate`),
   chapter: (id: string, index: number) => request<ChapterText>(`/books/${id}/chapters/${index}`),
   patchChapter: (id: string, index: number, patch: ChapterPatch) =>
     request<Book>(`/books/${id}/chapters/${index}`, json("PATCH", patch)),

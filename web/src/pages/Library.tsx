@@ -134,10 +134,10 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
           role="button" tabIndex={0}
           onKeyDown={(e) => e.key === "Enter" && input.current?.click()}
         >
-          <input ref={input} type="file" accept=".txt,.md,.markdown" hidden onChange={(e) => pick(e.target.files?.[0])} />
+          <input ref={input} type="file" accept=".txt,.md,.markdown,.docx,.epub,.pdf" hidden onChange={(e) => pick(e.target.files?.[0])} />
           {file
             ? <><b>{file.name}</b><small>{(file.size / 1024).toFixed(0)} KB · 点击更换</small></>
-            : <><b>把文件拖到这里，或点击选择</b><small>支持 TXT、Markdown，最大 30MB</small></>}
+            : <><b>把文件拖到这里，或点击选择</b><small>支持 TXT、Word（DOCX）、PDF、EPUB、Markdown，最大 30MB</small></>}
         </div>
         {!file && (
           <>

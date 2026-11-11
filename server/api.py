@@ -8,6 +8,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Path, R
 
 from . import ingest
 from . import schemas as S
+from .pipeline.estimate import estimate as estimate_analysis
 from .store import ChapterConflict, ChapterEditError, NotFound, Store
 
 router = APIRouter(prefix="/api")
@@ -128,6 +129,17 @@ def cancel(book_id: str, store: Store = Depends(get_store), user: str = Depends(
 def board(book_id: str, store: Store = Depends(get_store), user: str = Depends(current_user)) -> S.Board:
     try:
         return store.board(user, book_id)
+    except NotFound as exc:
+        raise _404(exc) from None
+
+
+@router.get("/books/{book_id}/estimate", response_model=S.AnalysisEstimate)
+def estimate(book_id: str, request: Request, store: Store = Depends(get_store),
+             user: str = Depends(current_user)) -> S.AnalysisEstimate:
+    """费用粗估：约 0.7 token/汉字，复用成功章节缓存；不含重试和输出 token，非实际账单。"""
+    try:
+        store.get_book(user, book_id)
+        return estimate_analysis(store.chapters_raw(book_id), request.app.state.settings)
     except NotFound as exc:
         raise _404(exc) from None
 

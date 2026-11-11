@@ -1,4 +1,4 @@
-﻿"""离线解码 TXT / Markdown / DOCX / EPUB，清理并识别章节。"""
+﻿"""离线解码 TXT / Markdown / DOCX / EPUB / PDF，清理并识别章节。"""
 
 from __future__ import annotations
 
@@ -193,6 +193,61 @@ def _epub(archive: _Archive) -> DecodedText:
     return DecodedText("\n\n".join(texts), chapters if structured else None)
 
 
+_PAGE_NO = re.compile(r"^(?:[-—–·\s]*\d{1,4}[-—–·\s]*|第\s*\d{1,4}\s*页(?:\s*[/共]\s*\d{1,4}\s*页?)?|\d{1,4}\s*/\s*\d{1,4})$")
+_SENTENCE_END = "。！？…—”’」』）》!?.\"'"
+MAX_PDF_PAGES = 5000
+
+
+def reflow_pdf_lines(lines: list[str]) -> str:
+    """PDF 按版面逐行给字：去掉页码行，把被版面折断的句子接回同一段。
+
+    一行不以句末标点收尾、且下一行不是章节标题时，视为同一段被折行。
+    """
+
+    out: list[str] = []
+    for raw_line in lines:
+        line = raw_line.strip(" \t\u3000")
+        if not line or _PAGE_NO.fullmatch(line):
+            continue
+        heading = bool(_CHAPTER.match(line) or _VOLUME.match(line)) and len(line) <= MAX_HEADING_LENGTH
+        previous = out[-1] if out else ""
+        previous_heading = bool(previous) and len(previous) <= MAX_HEADING_LENGTH and bool(
+            _CHAPTER.match(previous) or _VOLUME.match(previous))
+        if previous and not heading and not previous_heading and previous[-1] not in _SENTENCE_END:
+            glue = " " if previous[-1].isascii() and line[0].isascii() else ""
+            out[-1] = previous + glue + line
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _pdf(raw: bytes) -> str:
+    # pypdf 是纯 Python 实现，只在导入 PDF 时才加载。
+    from pypdf import PdfReader
+    from pypdf.errors import PyPdfError
+
+    if not raw.startswith(b"%PDF"):
+        raise IngestError("文件损坏或格式与扩展名不符，请重新导出 PDF 后导入。")
+    try:
+        reader = PdfReader(io.BytesIO(raw))
+        if reader.is_encrypted:
+            raise IngestError("PDF 已加密，请解除密码保护后重新导入。")
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise IngestError(f"PDF 超过 {MAX_PDF_PAGES} 页，请拆分后导入。")
+        lines: list[str] = []
+        for page in reader.pages:
+            lines.extend((page.extract_text() or "").splitlines())
+    except IngestError:
+        raise
+    except (PyPdfError, ValueError, KeyError, IndexError, TypeError, AttributeError, OSError,
+            RecursionError, zlib.error):
+        raise IngestError("这个 PDF 无法读取，请重新导出，或转换为 TXT / DOCX 后导入。") from None
+    text = reflow_pdf_lines(lines)
+    if len("".join(text.split())) < 50:
+        raise IngestError("没有从 PDF 中读到文字。扫描版（图片）PDF 需要先做文字识别（OCR）再导入。")
+    return text
+
+
 def decode_upload(filename: str, raw: bytes) -> str:
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "txt"
     if ext in {"docx", "epub"}:
@@ -210,8 +265,10 @@ def decode_upload(filename: str, raw: bytes) -> str:
         finally:
             if archive is not None:
                 archive.zip.close()
+    if ext == "pdf":
+        return _pdf(raw)
     if ext not in {"txt", "md", "markdown", "text"}:
-        raise IngestError("暂不支持此文件格式，请转换为 TXT、Markdown、DOCX 或 EPUB。")
+        raise IngestError("暂不支持此文件格式，请转换为 TXT、Markdown、DOCX、EPUB 或 PDF。")
     utf16 = raw.startswith((b"\xff\xfe", b"\xfe\xff"))
     if (raw.startswith((b"PK\x03\x04", b"%PDF", bytes.fromhex("D0CF11E0")))
             or (b"\x00" in raw and not utf16)):
