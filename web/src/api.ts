@@ -56,6 +56,7 @@ export interface Book {
   status: "draft" | "queued" | "analyzing" | "ready" | "failed"; word_count: number;
   chapter_count: number; character_count: number; logline: string; is_demo: boolean;
   created_at: string; updated_at: string; job: Job | null;
+  warnings?: string[] | null;
 }
 export interface Board {
   book: Book; overview: Overview; chapters: ChapterDigest[]; characters: Character[];
@@ -63,6 +64,9 @@ export interface Board {
   foreshadowings: Foreshadowing[]; settings: Setting[];
 }
 export interface ChapterText { index: number; title: string; content: string; words: number }
+export interface ChapterPatch { title: string }
+// offset 按 Unicode 字符计数；含 emoji 时请勿直接使用 JS 字符串的 length。
+export interface ChapterSplit { offset: number; title?: string | null }
 export interface RuntimeInfo { provider: string; model: string; ready: boolean }
 
 export class ApiError extends Error {
@@ -102,6 +106,14 @@ export const api = {
   cancel: (id: string) => request<Book>(`/books/${id}/cancel`, { method: "POST" }),
   board: (id: string) => request<Board>(`/books/${id}/board`),
   chapter: (id: string, index: number) => request<ChapterText>(`/books/${id}/chapters/${index}`),
+  patchChapter: (id: string, index: number, patch: ChapterPatch) =>
+    request<Book>(`/books/${id}/chapters/${index}`, json("PATCH", patch)),
+  mergeChapter: (id: string, index: number) =>
+    request<Book>(`/books/${id}/chapters/${index}/merge`, { method: "POST" }),
+  splitChapter: (id: string, index: number, split: ChapterSplit) =>
+    request<Book>(`/books/${id}/chapters/${index}/split`, json("POST", split)),
+  deleteChapter: (id: string, index: number) =>
+    request<Book>(`/books/${id}/chapters/${index}`, { method: "DELETE" }),
   createCard: (id: string, card: Partial<Card> & { kind: CardKind }) =>
     request<Card>(`/books/${id}/cards`, json("POST", card)),
   patchCard: (id: string, cardId: string, patch: Record<string, unknown>) =>

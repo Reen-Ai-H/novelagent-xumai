@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 Score = Annotated[int, Field(ge=0, le=100)]
 Weight = Annotated[int, Field(ge=1, le=5)]
@@ -209,6 +209,7 @@ class Book(Model):
     created_at: str = ""
     updated_at: str = ""
     job: Job | None = None
+    warnings: list[str] | None = None  # 仅导入响应填写，不持久化。
 
 
 class Board(Model):
@@ -230,6 +231,39 @@ class ChapterText(Model):
     title: str
     content: str
     words: int
+
+
+def _chapter_title(value: object) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 200:
+        raise ValueError("章节标题须为 1 至 200 个字符。")
+    if "\n" in value or "\r" in value:
+        raise ValueError("章节标题不能包含换行。")
+    return value.strip()
+
+
+class ChapterPatch(Model):
+    title: str
+
+    _validate_title = field_validator("title", mode="before")(_chapter_title)
+
+
+class ChapterSplit(Model):
+    """offset 按 Python Unicode 字符计数，不是 UTF-16 代码单元。"""
+
+    offset: int
+    title: str | None = None
+
+    @field_validator("offset", mode="before")
+    @classmethod
+    def validate_offset(cls, value: object) -> int:
+        if type(value) is not int or value <= 0:
+            raise ValueError("拆分位置须为大于 0 的整数。")
+        return value
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def validate_title(cls, value: object) -> str | None:
+        return None if value is None else _chapter_title(value)
 
 
 class BookPatch(Model):

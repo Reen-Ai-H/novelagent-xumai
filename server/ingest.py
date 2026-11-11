@@ -1,35 +1,223 @@
-"""导入：把上传的文件变成 [(章节标题, 正文)]。
-
-当前支持 TXT / Markdown 与直接粘贴。DOCX / EPUB 见 docs/tasks/T2（交给 Codex 实现），
-实现时只需要在 decode_upload 里按扩展名分派，split_chapters 不用动。
-"""
+﻿"""离线解码 TXT / Markdown / DOCX / EPUB，清理并识别章节。"""
 
 from __future__ import annotations
 
+import io
+import posixpath
 import re
+import zipfile
+import zlib
+from html.parser import HTMLParser
+from urllib.parse import unquote, urlsplit
+from xml.etree import ElementTree as ET
 
 _NUM = r"[0-9０-９零〇一二两三四五六七八九十百千万]+"
-_HEADING = re.compile(
-    rf"^[ \t　#]*(?:"
-    rf"第{_NUM}[章回节卷集部篇幕话][^\n]{{0,40}}"
-    rf"|(?:序章|序言|楔子|引子|前言|尾声|后记|终章|番外)[^\n]{{0,30}}"
-    rf"|Chapter\s+\d+[^\n]{{0,40}}"
-    rf"|{_NUM}[、.．]\s*[^\n]{{1,30}}"
-    rf")[ \t　]*$",
-    re.MULTILINE | re.IGNORECASE,
+_EN_NUM = (r"(?:\d+|[ivxlcdm]+|(?:one|two|three|four|five|six|seven|eight|nine|ten|"
+           r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|"
+           r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)"
+           r"(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?)")
+_CHAPTER = re.compile(
+    rf"^(?:第{_NUM}[章回节集篇幕话].*|(?:序章|序言|楔子|引子|前言|尾声|后记|终章)(?:[\s：:].*)?"
+    rf"|番外(?:{_NUM})?(?:[\s：:].*)?|Chapter\s+{_EN_NUM}(?=$|[\s:：.]).*"
+    rf"|{_NUM}、\s*\S.*|{_NUM}[.．]\s+\S.*|[0-9０-９]{{3,}}\s+\S.*)$",
+    re.IGNORECASE,
+)
+_VOLUME = re.compile(rf"^(?:第{_NUM}[卷部]|卷{_NUM})(?:[\s：:].*)?$")
+# 只删整行的明确站点宣传，保留小说中一般性的“更多精彩”叙述。
+_ADS = re.compile(
+    r"^(?:本书由.{1,60}(?:整理|提供|上传|校对)(?:发布)?[。！!]?"
+    r"|更多精彩(?:小说|内容)?[，,：: ]*(?:尽在|请访问|请关注|请到|敬请关注).{1,80}"
+    r"|(?:手机|小说)?(?:下载|阅读)(?:地址|网址)[：:]\s*(?:https?://|www\.)\S+)\s*$"
 )
 FALLBACK_CHUNK = 4000
+MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
+MAX_HEADING_LENGTH = 60
 
 
 class IngestError(ValueError):
-    """面向用户的导入错误，message 可直接展示。"""
+    """中文消息可直接展示，绝不附带上传内容或底层异常。"""
+
+
+class DecodedText(str):
+    """兼容纯文本调用方，同时保留 EPUB 的可靠 spine 分章。"""
+
+    chapters: list[tuple[str, str]] | None
+
+    def __new__(cls, text: str, chapters: list[tuple[str, str]] | None = None):
+        instance = super().__new__(cls, text)
+        instance.chapters = chapters
+        return instance
+
+
+class _Archive:
+    def __init__(self, raw: bytes):
+        self.zip = zipfile.ZipFile(io.BytesIO(raw))
+        self.used = 0
+        entries = self.zip.infolist()
+        if any(info.flag_bits & 1 for info in entries):
+            self.zip.close()
+            raise IngestError("文件已加密，请解除加密后重新导入。")
+        if sum(info.file_size for info in entries) > MAX_UNCOMPRESSED_BYTES:
+            self.zip.close()
+            raise IngestError("文件解压后超过 200MB，请拆分后导入。")
+
+    def read(self, name: str) -> bytes:
+        remaining = MAX_UNCOMPRESSED_BYTES - self.used
+        with self.zip.open(name) as stream:
+            data = stream.read(remaining + 1)
+        self.used += len(data)
+        if self.used > MAX_UNCOMPRESSED_BYTES:
+            raise IngestError("文件解压后超过 200MB，请拆分后导入。")
+        return data
+
+
+def _xml(raw: bytes) -> ET.Element:
+    # 禁用实体声明，也覆盖 UTF-16/32 XML；保留 XHTML 常见的 DOCTYPE html。
+    probe = raw.replace(b"\x00", b"").upper()
+    if b"<!ENTITY" in probe:
+        raise IngestError("文件包含不支持的 XML 声明，请重新导出后导入。")
+    return ET.fromstring(raw)
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _docx(archive: _Archive) -> str:
+    root = _xml(archive.read("word/document.xml"))
+    if _local(root.tag) != "document":
+        raise IngestError("DOCX 正文结构无效，请重新导出文件。")
+    lines = []
+    for paragraph in root.iter():
+        if _local(paragraph.tag) != "p":
+            continue
+        parts = []
+        for node in paragraph.iter():
+            kind = _local(node.tag)
+            if kind == "t":
+                parts.append(node.text or "")
+            elif kind in ("br", "cr"):
+                parts.append("\n")
+            elif kind == "tab":
+                parts.append("\t")
+        lines.append("".join(parts))
+    return "\n".join(lines)
+
+
+class _XHTML(HTMLParser):
+    _BLOCKS = {"p", "div", "section", "article", "li", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.headings: list[str] = []
+        self.heading: list[str] | None = None
+        self.hidden = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"head", "script", "style"}:
+            self.hidden += 1
+        if self.hidden:
+            return
+        if tag in self._BLOCKS:
+            self.parts.append("\n")
+        if tag in {"h1", "h2", "h3"}:
+            self.heading = []
+
+    def handle_endtag(self, tag):
+        if tag in {"head", "script", "style"}:
+            self.hidden = max(0, self.hidden - 1)
+            return
+        if self.hidden:
+            return
+        if tag in {"h1", "h2", "h3"} and self.heading is not None:
+            self.headings.append("".join(self.heading).strip())
+            self.heading = None
+        if tag in self._BLOCKS:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+            if self.heading is not None:
+                self.heading.append(data)
+
+
+def _member(base: str, href: str) -> str:
+    url = urlsplit(href)
+    path = unquote(url.path)
+    name = posixpath.normpath(posixpath.join(base, path))
+    if url.scheme or url.netloc or name.startswith(("/", "../")) or "\\" in name:
+        raise IngestError("EPUB 内部文件路径无效，请重新导出文件。")
+    return name
+
+
+def _epub(archive: _Archive) -> DecodedText:
+    if "META-INF/encryption.xml" in archive.zip.namelist():
+        raise IngestError("EPUB 文件已加密，请解除加密后重新导入。")
+    container = _xml(archive.read("META-INF/container.xml"))
+    rootfile = next((n for n in container.iter() if _local(n.tag) == "rootfile"), None)
+    if rootfile is None:
+        raise IngestError("EPUB 缺少书籍目录，请重新导出文件。")
+    opf_name = _member("", rootfile.attrib["full-path"])
+    opf = _xml(archive.read(opf_name))
+    manifest = {n.attrib["id"]: n for n in opf.iter() if _local(n.tag) == "item"}
+    spine = next((n for n in opf.iter() if _local(n.tag) == "spine"), None)
+    if spine is None:
+        raise IngestError("EPUB 缺少阅读顺序，请重新导出文件。")
+    texts, chapters = [], []
+    structured = True
+    for ref in spine:
+        if _local(ref.tag) != "itemref" or ref.get("linear") == "no":
+            continue
+        item = manifest[ref.attrib["idref"]]
+        if item.get("media-type") not in {"application/xhtml+xml", "text/html"}:
+            raise IngestError("EPUB 正文格式不受支持，请重新导出文件。")
+        root = _xml(archive.read(_member(posixpath.dirname(opf_name), item.attrib["href"])))
+        if _local(root.tag) != "html":
+            raise IngestError("EPUB 正文结构无效，请重新导出文件。")
+        for node in root.iter():
+            node.tag = _local(node.tag)
+        parser = _XHTML()
+        parser.feed(ET.tostring(root, encoding="unicode", method="html"))
+        parser.close()
+        text = normalize("".join(parser.parts))
+        texts.append(text)
+        title = parser.headings[0] if len(parser.headings) == 1 else ""
+        body = normalize(text[len(title):]) if title and text.startswith(title + "\n") else ""
+        if not body:
+            structured = False
+        chapters.append((title, body))
+    if not texts:
+        raise IngestError("EPUB 没有可读取的正文。")
+    return DecodedText("\n\n".join(texts), chapters if structured else None)
 
 
 def decode_upload(filename: str, raw: bytes) -> str:
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "txt"
+    if ext in {"docx", "epub"}:
+        archive = None
+        try:
+            if raw.startswith(bytes.fromhex("D0CF11E0")):
+                raise IngestError("文件已加密或为旧版 Word 格式，请另存为未加密的 DOCX。")
+            archive = _Archive(raw)
+            return _docx(archive) if ext == "docx" else _epub(archive)
+        except IngestError:
+            raise
+        except (zipfile.BadZipFile, LookupError, ET.ParseError, OSError, RuntimeError,
+                NotImplementedError, ValueError, EOFError, zlib.error):
+            raise IngestError("文件损坏或格式与扩展名不符，请重新导出 DOCX / EPUB 后导入。") from None
+        finally:
+            if archive is not None:
+                archive.zip.close()
     if ext not in {"txt", "md", "markdown", "text"}:
-        raise IngestError(f"暂不支持 .{ext} 文件，请先转换为 TXT 或 Markdown。")
-    for encoding in ("utf-8-sig", "gb18030", "utf-16"):
+        raise IngestError("暂不支持此文件格式，请转换为 TXT、Markdown、DOCX 或 EPUB。")
+    utf16 = raw.startswith((b"\xff\xfe", b"\xfe\xff"))
+    if (raw.startswith((b"PK\x03\x04", b"%PDF", bytes.fromhex("D0CF11E0")))
+            or (b"\x00" in raw and not utf16)):
+        raise IngestError("文件内容不是文本，请检查文件扩展名。")
+    encodings = ("utf-16",) if utf16 else ("utf-8-sig", "gb18030")
+    for encoding in encodings:
         try:
             return raw.decode(encoding)
         except UnicodeDecodeError:
@@ -38,38 +226,88 @@ def decode_upload(filename: str, raw: bytes) -> str:
 
 
 def normalize(text: str) -> str:
-    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("﻿", "")
-    text = re.sub(r"[ \t　]+\n", "\n", text)
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\ufeff", "")
+    text = "\n".join(line.rstrip(" \t　") for line in text.split("\n") if not _ADS.fullmatch(line.strip()))
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def split_chapters(text: str) -> list[tuple[str, str]]:
-    """按章节标题切分；识别不出标题时按长度在段落边界切成「第 N 部分」。"""
+def _heading(line: str) -> tuple[str, bool] | None:
+    title = line.strip(" \t　#=*-")
+    title = re.sub(r"^正文\s+", "", title)
+    title = re.sub(r"^[【\[]([^】\]]+)[】\]]", r"\1", title).strip()
+    if len(title) > MAX_HEADING_LENGTH:
+        return None
+    if _VOLUME.fullmatch(title):
+        return title, True
+    if _CHAPTER.fullmatch(title):
+        return title, False
+    return None
 
-    text = normalize(text)
-    if not text:
-        raise IngestError("没有读到正文内容。")
-    marks = [m for m in _HEADING.finditer(text)]
-    # 标题过少说明多半是误判（例如正文里的编号列表），退回按长度切分。
-    if len(marks) >= 2:
-        chapters: list[tuple[str, str]] = []
-        preface = text[: marks[0].start()].strip()
-        if len(preface) > 200:
-            chapters.append(("开篇", preface))
-        for i, mark in enumerate(marks):
-            end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
-            body = text[mark.end():end].strip()
-            title = mark.group().strip(" \t　#")
-            if body:
-                chapters.append((title, body))
-        if chapters:
-            return chapters
-    return _split_by_length(text)
+
+def split_chapters_with_warnings(text: str) -> tuple[list[tuple[str, str]], list[str]]:
+    direct = getattr(text, "chapters", None)
+    fallback = False
+    if direct:
+        chapters = [(title, normalize(body)) for title, body in direct]
+    else:
+        cleaned = normalize(text)
+        if not cleaned:
+            raise IngestError("没有读到正文内容。")
+        lines = cleaned.split("\n")
+        marks = [(i, heading) for i, line in enumerate(lines) if (heading := _heading(line))]
+        # 卷章并存时卷只作前缀，单独的卷结构则直接作为章节。
+        has_chapter = any(not heading[1] for _, heading in marks)
+        segments = []
+        for m, (start, (title, is_volume)) in enumerate(marks):
+            end = marks[m + 1][0] if m + 1 < len(marks) else len(lines)
+            body = "\n".join(lines[start + 1:end]).strip()
+            if is_volume and has_chapter:
+                segments.append((title, body, True))
+                continue
+            segments.append((title, body, False))
+        # 连续的短标题段落是目录；只在后面确有正文时剔除，保留独立短章。
+        discarded = set()
+        run = []
+        for i, (title, body, is_volume) in enumerate(segments):
+            if is_volume:
+                continue
+            if len("".join(body.split())) < 30:
+                run.append(i)
+            else:
+                if len(run) >= 2:
+                    discarded.update(run)
+                run = []
+        chapters = []
+        if marks:
+            preface = "\n".join(lines[:marks[0][0]]).strip()
+            if len(preface) > 200 and not re.search(r"(?:^|\n)目\s*录(?:\n|$)", preface):
+                chapters.append(("开篇", preface))
+        pending = ""
+        volume = ""
+        for i, (title, body, is_volume) in enumerate(segments):
+            if is_volume:
+                volume = title
+                pending = "\n\n".join(p for p in (pending, body) if p)
+            elif i not in discarded and body:
+                chapters.append((f"{volume} · {title}" if volume else title,
+                                 "\n\n".join(p for p in (pending, body) if p)))
+                pending = ""
+                volume = ""
+        if not chapters:
+            chapters = _split_by_length(cleaned)
+            fallback = True
+    warnings = ["未识别到章节标题，已按长度切分。"] if fallback else []
+    warnings.extend(f"第 {i} 章超过 3 万字。" for i, (_, body) in enumerate(chapters, 1)
+                    if len("".join(body.split())) > 30000)
+    return chapters, warnings
+
+
+def split_chapters(text: str) -> list[tuple[str, str]]:
+    return split_chapters_with_warnings(text)[0]
 
 
 def _split_by_length(text: str) -> list[tuple[str, str]]:
-    parts: list[str] = []
-    buffer = ""
+    parts, buffer = [], ""
     for paragraph in text.split("\n"):
         buffer += paragraph + "\n"
         if len(buffer) >= FALLBACK_CHUNK:

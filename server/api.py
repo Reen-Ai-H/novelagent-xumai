@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any, Callable
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Path, Request, UploadFile
 
 from . import ingest
 from . import schemas as S
 from .config import settings
-from .store import NotFound, Store
+from .store import ChapterConflict, ChapterEditError, NotFound, Store
 
 router = APIRouter(prefix="/api")
+ChapterIndex = Annotated[int, Path(ge=1)]
 
 
 def get_store(request: Request) -> Store:
@@ -59,14 +60,16 @@ async def import_book(
             if len(raw) > settings.max_upload_bytes:
                 raise ingest.IngestError("文件超过 30MB，请拆分后导入。")
             filename, text = file.filename, ingest.decode_upload(file.filename, raw)
-        chapters = ingest.split_chapters(text)
+        chapters, warnings = ingest.split_chapters_with_warnings(text)
     except ingest.IngestError as exc:
         raise HTTPException(422, str(exc)) from None
     book_id = store.create_book(
         user, title.strip() or ingest.guess_title(filename, text), chapters,
         author=author.strip(), source_kind="own" if source_kind == "own" else "reference",
     )
-    return store.get_book(user, book_id)
+    book = store.get_book(user, book_id)
+    book.warnings = warnings
+    return book
 
 
 @router.get("/books/{book_id}", response_model=S.Book)
@@ -135,6 +138,41 @@ def chapter(book_id: str, index: int, store: Store = Depends(get_store),
         return store.chapter_text(user, book_id, index)
     except NotFound as exc:
         raise _404(exc) from None
+
+
+def _edit_chapter(operation: Callable[[], S.Book]) -> S.Book:
+    try:
+        return operation()
+    except NotFound:
+        raise HTTPException(404, "没有找到这部作品或这个章节。") from None
+    except ChapterConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except ChapterEditError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@router.patch("/books/{book_id}/chapters/{index}", response_model=S.Book)
+def patch_chapter(book_id: str, index: ChapterIndex, patch: S.ChapterPatch,
+                  store: Store = Depends(get_store), user: str = Depends(current_user)) -> S.Book:
+    return _edit_chapter(lambda: store.patch_chapter(user, book_id, index, patch.title))
+
+
+@router.post("/books/{book_id}/chapters/{index}/merge", response_model=S.Book)
+def merge_chapter(book_id: str, index: ChapterIndex, store: Store = Depends(get_store),
+                  user: str = Depends(current_user)) -> S.Book:
+    return _edit_chapter(lambda: store.merge_chapter(user, book_id, index))
+
+
+@router.post("/books/{book_id}/chapters/{index}/split", response_model=S.Book)
+def split_chapter(book_id: str, index: ChapterIndex, split: S.ChapterSplit,
+                  store: Store = Depends(get_store), user: str = Depends(current_user)) -> S.Book:
+    return _edit_chapter(lambda: store.split_chapter(user, book_id, index, split.offset, split.title))
+
+
+@router.delete("/books/{book_id}/chapters/{index}", response_model=S.Book)
+def delete_chapter(book_id: str, index: ChapterIndex, store: Store = Depends(get_store),
+                   user: str = Depends(current_user)) -> S.Book:
+    return _edit_chapter(lambda: store.delete_chapter(user, book_id, index))
 
 
 @router.post("/books/{book_id}/cards", response_model=S.Card, status_code=201)
