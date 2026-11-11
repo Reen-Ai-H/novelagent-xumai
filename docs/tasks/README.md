@@ -21,3 +21,7 @@
 | [T3 管线加固](T3_PIPELINE_HARDENING.md) | `codex/stage-33-t3-pipeline` | 无 |
 | [T4 账户与隔离](T4_ACCOUNTS.md) | `codex/stage-33-t4-accounts` | T1 |
 | [T5 导出](T5_EXPORT.md) | `codex/stage-33-t5-export` | T1 |
+
+## 本轮交付状态（2026-11-11）
+
+T1–T3 已合入阶段分支。T4 候选 `e6d13a3`，T5 候选 `80cdebc`；T5 分支基于 T4，审查与合入顺序为 T4 → T5。两项均有独立 worktree，未 push、未合并。重构盘点、真实检查结果及界面待办见 [交付说明](../REBUILD_REVIEW.md)，Markdown 导出前 80 行见 [示例](T5_EXPORT_SAMPLE.md)。

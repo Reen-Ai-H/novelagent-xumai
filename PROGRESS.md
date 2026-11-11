@@ -16,8 +16,20 @@
   - 真实模型：经本机 Codex CLI（`gpt-6.1-sol`）对 3 章原创小样本跑通完整管线，226 秒；6 人物 / 9 关系 / 4 剧情线 / 12 事件 / 6 伏笔 / 10 设定，别名合并与伏笔配对正确。
 - Codex 交付（`gpt-6.1-sol`，各自独立 worktree）：T1 清理旧实现 + pytest 套件 + CI、T2 DOCX/EPUB 与分章修正接口、T3 长书管线加固与评测脚本，均已审查合入。Codex 沙箱无法启动 Python，三项的测试都由 Claude 复跑；复跑发现并修正 1 条错误断言、3 处合并后的行为不一致。
 - 之后由 Claude 追加：PDF 导入（pypdf，含折行还原与扫描版提示）；视觉整体改为「墨夜」（夜山页头、发光脉络图、关系星图、进度格子）。
-- 最新真实命令结果：`python -m pytest -q` → 314 passed；`cd web && npx tsc --noEmit && npx vite build` 通过；浏览器实看书架、页头、总览、人物、关系，控制台无报错。
-- 尚未完成：T4 账户、T5 导出未开始；CI 配置未在 GitHub 上实际跑过（分支未推送）；未用 DeepSeek 实测；未用真实 DOCX/PDF 小说文件实测（只有自造夹具）；T3 的评测脚本未用真实模型跑过；移动端只做了基本退化。
+- Claude 上轮真实命令结果：`python -m pytest -q` → 314 passed；`cd web && npx tsc --noEmit && npx vite build` 通过；浏览器实看书架、页头、总览、人物、关系，控制台无报错。
+- 阶段分支尚未合入 T4 账户、T5 导出（本轮候选见下）；CI 配置未在 GitHub 上实际跑过（分支未推送）；未用 DeepSeek 实测；未用真实 DOCX/PDF 小说文件实测（只有自造夹具）；T3 的评测脚本未用真实模型跑过；移动端只做了基本退化。
+
+### 本轮 Codex 盘点与补齐（2026-11-11，待 Claude 审查）
+
+- 基线：阶段分支 `64e8a97`，工作树干净；重新运行基线为 **319 passed / 0 failed / 0 skipped**（此前文档记载 314）。
+- T4：`codex/stage-33-t4-accounts`，提交 `e6d13a3`；可选账户模式、scrypt 密码、哈希 Cookie 会话、续期/撤销、IP 与邮箱限流、同源写请求校验、逐接口归属隔离、每用户独立示例和校验错误脱敏。全量 **336 passed**。
+- T5：`codex/stage-33-t5-export`，提交 `80cdebc`；基于 T4 顺序开发，Markdown/JSON 导出、UTF-8 下载文件名、JSON 单事务导入与引用重映射、卡片修改标记保留、无正文作品禁止拆解。最终全量 **360 passed / 0 failed / 0 skipped**（40.04 秒）。
+- 两个任务各自使用独立 worktree，复用原有 Python 环境与前端依赖；前端只改 `web/src/api.ts` 的类型和方法，没有改界面或样式。
+- 两个候选均通过 `python -m compileall -q server`、`npx tsc --noEmit`、`npx vite build`、`git diff --check`。存在 1 条 Starlette TestClient/httpx 弃用警告，未屏蔽。
+- 新增 `tests/test_auth.py`、`tests/test_export.py`，基线至最终增加 41 项；两个 runtime 断言只同步新增 `auth_mode` 契约，其余既有断言不放宽。
+- 真实模型请求、付费服务、Codex CLI 调用均为 0；未读取 `.env`，未访问或改写真实 `.xumai_data/`。未做浏览器或 GitHub CI 验收。
+- 已整理 [重构盘点与补齐交付](docs/REBUILD_REVIEW.md)，同步 README、架构说明、任务索引和阻塞记录；[导出示例](docs/tasks/T5_EXPORT_SAMPLE.md) 来自随仓库提供的种子数据。
+- 交付状态：未 push、未合并、无本轮 PR（遵循任务书）；Claude 先审查 T4，再审查 T5 及其交接文档提交。仍需登录/导出/重新导入界面、真实模型与真实文件验收、移动端复核、阶段 Draft PR 与双平台 CI。
 
 ## 阶段 32：深度作品拆解（审计通过，待合并，2026-09-05）
 

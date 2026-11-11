@@ -32,7 +32,7 @@ web/  React + Vite + TS ──fetch──▶  server/api.py   HTTP 接口（校�
 - `server/schemas.py` 是**唯一数据契约**，`web/src/api.ts` 与之逐字段对应。改字段：schemas.py → api.ts → `web/src/board/CardDrawer.tsx` 的 `FIELDS`。
 - `server/main.py` 只做装配；`create_app(settings, llm, worker=False)` 供测试注入临时目录和假模型。
 - 生产由 FastAPI 直接托管 `web/dist`；开发时 Vite(5173) 代理 `/api` 到 8000。
-- 数据在 `.xumai_data/xumai.sqlite3`（不入库）。账户体系未接入前，`current_user()` 固定返回 `local`，是唯一接入点。
+- 数据在 `.xumai_data/xumai.sqlite3`（不入库）。默认 `auth_mode=local`，`current_user()` 返回 `local`；T4 候选的 `accounts` 模式从哈希会话解析用户。原本地书籍不迁移。账户与导出候选实现、界面待办见 [补齐交付](REBUILD_REVIEW.md)。
 
 ### 数据模型
 
@@ -42,6 +42,7 @@ web/  React + Vite + TS ──fetch──▶  server/api.py   HTTP 接口（校�
 | `chapters` | 正文、`digest`（概要/张力/出场）、`extraction`（单章抽取缓存，续跑用） |
 | `cards` | 六种卡片：character / relationship / plotline / event / foreshadowing / setting，`data` 为 JSON，带 `origin` 与 `user_edited` |
 | `jobs` | 拆解任务：阶段、进度、错误、token 用量、所用模型 |
+| `users` / `sessions` | T4 候选：邮箱、加盐密码派生值；仅存哈希的 30 天滑动会话 |
 
 规则：`origin=ai 且 user_edited=0` 的卡片可被重新拆解替换；其余永不覆盖，且同名 AI 卡片会被跳过。
 
@@ -60,6 +61,8 @@ web/  React + Vite + TS ──fetch──▶  server/api.py   HTTP 接口（校�
 ### 接口
 
 `GET /api/runtime` · `GET/POST /api/books` · `GET/PATCH/DELETE /api/books/{id}` · `POST /api/books/{id}/analyze?fresh=` · `POST /api/books/{id}/cancel` · `GET /api/books/{id}/board` · `GET /api/books/{id}/chapters/{n}` · `POST /api/books/{id}/cards` · `PATCH/DELETE /api/books/{id}/cards/{card_id}`
+
+T4 候选增加 `/api/auth/register`、`login`、`logout`、`me`；T5 候选增加 `GET /api/books/{id}/export?format=md|json` 与 `POST /api/books/import-board`。JSON 备份只含拆解结果与证据摘录、不含正文；导入后为可编辑、不可重新拆解的结果书。
 
 ## 3. 设计系统「墨夜」
 
@@ -104,7 +107,7 @@ Claude：架构、数据契约、前端、提示词方向、任务书与审查�
 | [T1](tasks/T1_CLEANUP_AND_TESTS.md) | 移除旧实现、后端测试套件、新 CI | 已合入 |
 | [T2](tasks/T2_INGEST.md) | DOCX / EPUB 导入、切章规则与分章修正接口（PDF 由 Claude 补） | 已合入 |
 | [T3](tasks/T3_PIPELINE_HARDENING.md) | 长章切窗、长书分批综合、单章失败隔离、效果评测脚本 | 已合入 |
-| [T4](tasks/T4_ACCOUNTS.md) | 账户、会话与多用户隔离 | 待做 |
-| [T5](tasks/T5_EXPORT.md) | 导出 Markdown / JSON | 待做 |
+| [T4](tasks/T4_ACCOUNTS.md) | 账户、会话与多用户隔离 | 后端候选完成，待 Claude 审查与界面接入 |
+| [T5](tasks/T5_EXPORT.md) | 导出 Markdown / JSON、重新导入 | 后端候选完成，待 Claude 审查与界面接入 |
 
 之后（未排期，需另行拍板）：计费与额度、生产部署、「我的作品」增量更新（新增章节只拆新章）。
