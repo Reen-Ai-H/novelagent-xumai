@@ -51,6 +51,14 @@ class NotFound(LookupError):
     pass
 
 
+class ChapterConflict(ValueError):
+    pass
+
+
+class ChapterEditError(ValueError):
+    pass
+
+
 class Store:
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
@@ -176,6 +184,68 @@ class Store:
             db.execute("DELETE FROM books WHERE id=?", (book_id,))
 
     # ---------- chapters ----------
+
+    def patch_chapter(self, owner_id: str, book_id: str, index: int, title: str) -> S.Book:
+        return self._edit_chapters(owner_id, book_id, index, "title", title=title)
+
+    def merge_chapter(self, owner_id: str, book_id: str, index: int) -> S.Book:
+        return self._edit_chapters(owner_id, book_id, index, "merge")
+
+    def split_chapter(self, owner_id: str, book_id: str, index: int,
+                      offset: int, title: str | None = None) -> S.Book:
+        return self._edit_chapters(owner_id, book_id, index, "split", offset=offset, title=title)
+
+    def delete_chapter(self, owner_id: str, book_id: str, index: int) -> S.Book:
+        return self._edit_chapters(owner_id, book_id, index, "delete")
+
+    def _edit_chapters(self, owner_id: str, book_id: str, index: int, action: str,
+                       *, offset: int = 0, title: str | None = None) -> S.Book:
+        """持写锁复核归属和状态，章节与统计一起提交；绝不改动用户卡片。
+
+        取消过的 draft 也可能有抽取缓存；编辑后清空章节缓存以免复用旧序号或正文。
+        """
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            book = self._book_row(db, owner_id, book_id)
+            if book["status"] != "draft":
+                raise ChapterConflict("只能在开始拆解前修正分章。")
+            rows = db.execute("SELECT idx,title,content FROM chapters WHERE book_id=? ORDER BY idx",
+                              (book_id,)).fetchall()
+            position = next((i for i, row in enumerate(rows) if row["idx"] == index), None)
+            if position is None:
+                raise NotFound(f"{book_id}#{index}")
+            chapters = [(row["title"], row["content"]) for row in rows]
+            old_title, content = chapters[position]
+            if action == "title":
+                chapters[position] = (S.ChapterPatch(title=title).title, content)
+            elif action == "merge":
+                if position + 1 == len(chapters):
+                    raise ChapterEditError("最后一章没有可合并的下一章。")
+                chapters[position:position + 2] = [(old_title, content + "\n\n" + chapters[position + 1][1])]
+            elif action == "split":
+                request = S.ChapterSplit(offset=offset, title=title)
+                if request.offset >= len(content):
+                    raise ChapterEditError("拆分位置须在正文内部。")
+                left, right = content[:request.offset], content[request.offset:]
+                if not left.strip() or not right.strip():
+                    raise ChapterEditError("拆分后的两章都须包含正文。")
+                chapters[position:position + 1] = [
+                    (old_title, left), (request.title or f"{old_title}（续）", right),
+                ]
+            elif action == "delete":
+                del chapters[position]
+            else:
+                raise ValueError("未知章节操作。")
+            words = [len("".join(body.split())) for _, body in chapters]
+            db.execute("DELETE FROM chapters WHERE book_id=?", (book_id,))
+            db.executemany(
+                "INSERT INTO chapters(book_id,idx,title,content,word_count) VALUES(?,?,?,?,?)",
+                [(book_id, i, heading, body, words[i - 1])
+                 for i, (heading, body) in enumerate(chapters, 1)],
+            )
+            db.execute("UPDATE books SET chapter_count=?,word_count=?,updated_at=? WHERE id=?",
+                       (len(chapters), sum(words), now(), book_id))
+            return self._book(db, self._book_row(db, owner_id, book_id))
 
     def chapter_text(self, owner_id: str, book_id: str, index: int) -> S.ChapterText:
         with self._db() as db:
