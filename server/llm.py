@@ -139,6 +139,11 @@ class CodexLLM:
             except subprocess.TimeoutExpired:
                 raise LLMError("Codex 响应超时。") from None
             if proc.returncode != 0 or not out.exists():
+                if b"Missing optional dependency" in proc.stderr or b"Cannot find module" in proc.stderr:
+                    raise LLMError("Codex CLI 安装不完整，无法启动。请重新安装：npm install -g @openai/codex",
+                                   retryable=False)
+                if b"login" in proc.stderr.lower() and b"not" in proc.stderr.lower():
+                    raise LLMError("Codex CLI 尚未登录，请先运行 codex login。", retryable=False)
                 raise LLMError(f"Codex 调用失败（退出码 {proc.returncode}）。")
             return out.read_text(encoding="utf-8")
 
@@ -148,6 +153,15 @@ class CodexLLM:
             f"只输出一个 JSON 对象，不要任何解释。\n\n{user}"
         )
         return parse_json(await asyncio.to_thread(self._run, prompt)), Usage()
+
+
+def _codex_starts(binary: str) -> bool:
+    """装了但起不来（例如平台二进制缺失）时，宁可显示「尚未配置模型」，也不要等拆解时才失败。"""
+
+    try:
+        return subprocess.run([binary, "--version"], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def build_llm(settings: Settings) -> LLM | None:
@@ -161,7 +175,7 @@ def build_llm(settings: Settings) -> LLM | None:
         )
     if provider == "codex":
         llm = CodexLLM(settings.codex_model, settings.llm_timeout_seconds)
-        return llm if llm._bin else None
+        return llm if llm._bin and _codex_starts(llm._bin) else None
     return None
 
 

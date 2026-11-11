@@ -354,9 +354,75 @@ def split_chapters_with_warnings(text: str) -> tuple[list[tuple[str, str]], list
             chapters = _split_by_length(cleaned)
             fallback = True
     warnings = ["未识别到章节标题，已按长度切分。"] if fallback else []
-    warnings.extend(f"第 {i} 章超过 3 万字。" for i, (_, body) in enumerate(chapters, 1)
-                    if len("".join(body.split())) > 30000)
-    return chapters, warnings
+    refined: list[tuple[str, str]] = []
+    for title, body in chapters:
+        parts, how = _subdivide(title, body)
+        if how:
+            warnings.append(f"「{title}」过长，已按{how}细分为 {len(parts)} 节。")
+        elif len("".join(body.split())) > 30000:
+            warnings.append(f"第 {len(refined) + 1} 章超过 3 万字。")  # 没有段落边界，切不开
+        refined.extend(parts)
+    return refined, warnings
+
+
+OVERSIZE = 15000
+_PUNCT = set("，。！？；：、…—“”‘’「」『』（）()《》<>,.!?;:\"'~-")
+
+
+def _bare_title(line: str) -> bool:
+    """没有「第X章」字样的小标题：独占一行、很短、不含任何标点（对白和叙述句都带标点）。"""
+
+    text = line.strip()
+    return 2 <= len(text) <= 12 and not any(ch in _PUNCT for ch in text) and not text.isdigit()
+
+
+def _by_length(title: str, body: str) -> list[tuple[str, str]]:
+    pieces, buffer = [], ""
+    for paragraph in body.split("\n"):
+        buffer += paragraph + "\n"
+        if len(buffer) >= FALLBACK_CHUNK * 1.5:
+            pieces.append(buffer.strip())
+            buffer = ""
+    if buffer.strip():
+        if pieces and len(buffer) < FALLBACK_CHUNK * 0.4:
+            pieces[-1] += "\n" + buffer.strip()  # 尾巴太短就并入上一节
+        else:
+            pieces.append(buffer.strip())
+    if len(pieces) < 2:
+        return [(title, body)]
+    return [(f"{title}（{n}）", piece) for n, piece in enumerate(pieces, 1)]
+
+
+def _subdivide(title: str, body: str) -> tuple[list[tuple[str, str]], str]:
+    """一章塞了几万字，多半是整本书只有一个可识别的标题。超长章节必须再切，
+    否则拆出来只有一个时间点，脉络图和人物出场都无从谈起。
+
+    先找不带章节字样的小标题；找不到再按长度在段落边界切。返回 (小节, 细分方式)。
+    """
+
+    if len("".join(body.split())) <= OVERSIZE:
+        return [(title, body)], ""
+    lines = body.split("\n")
+    marks = [i for i, line in enumerate(lines) if _bare_title(line)]
+    # 小标题下面必须跟着正文，连续的短行（如诗句、名单）不算。
+    marks = [i for i in marks if i + 1 < len(lines) and i + 1 not in marks and lines[i + 1].strip()]
+    if len(marks) >= 2:
+        sections: list[tuple[str, str]] = []
+        head = "\n".join(lines[:marks[0]]).strip()
+        if head:
+            sections.append((title, head))
+        for m, start in enumerate(marks):
+            end = marks[m + 1] if m + 1 < len(marks) else len(lines)
+            text = "\n".join(lines[start + 1:end]).strip()
+            if text:
+                sections.append((lines[start].strip(), text))
+        out: list[tuple[str, str]] = []
+        for section_title, text in sections:
+            out.extend(_by_length(section_title, text)
+                       if len("".join(text.split())) > OVERSIZE else [(section_title, text)])
+        return out, "小标题"
+    parts = _by_length(title, body)
+    return parts, "长度" if len(parts) > 1 else ""
 
 
 def split_chapters(text: str) -> list[tuple[str, str]]:
