@@ -23,8 +23,9 @@ def test_import_review_analyze_board_flow(client, app, fake_llm):
     assert (book.status, book.chapter_count, book.source_kind, book.author) == ("draft", 2, "own", "作者")
     url = f"/api/books/{book.id}"
     # warnings 只在导入响应里填写，之后读取为 None
-    assert client.get(url).json() == {**book.model_dump(), "warnings": None}
-    assert client.get("/api/books").json() == [book.model_dump()]
+    stored = {**book.model_dump(), "warnings": None}
+    assert client.get(url).json() == stored
+    assert client.get("/api/books").json() == [stored]
     board = client.get(url + "/board")
     assert board.status_code == 200
     assert [c["title"] for c in board.json()["chapters"]] == ["第一章 相遇", "第二章 开门"]
