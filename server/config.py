@@ -43,7 +43,9 @@ class Settings(BaseSettings):
     # 同时分析的章节数；调高前先确认供应商限流额度。
     llm_concurrency: int = Field(default=4, ge=1, le=16, validation_alias="LLM_CONCURRENCY")
     # 单章送入模型的最大字符数，超出部分由管线切窗处理。
-    chapter_char_limit: int = 12000
+    chapter_char_limit: int = Field(default=12000, ge=1)
+    # 包含 system、作品信息和人物名单在内的综合调用输入上限。
+    synthesis_char_budget: int = Field(default=60000, ge=4096)
 
     data_dir: Path = Field(default=PROJECT_ROOT / ".xumai_data", validation_alias="XUMAI_DATA_DIR")
     max_upload_bytes: int = 30 * 1024 * 1024

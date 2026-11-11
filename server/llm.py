@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import re
 import shutil
 import subprocess
@@ -24,9 +25,10 @@ from .config import PROVIDER_DEFAULTS, Settings
 
 
 class LLMError(RuntimeError):
-    def __init__(self, message: str, *, retryable: bool = True) -> None:
+    def __init__(self, message: str, *, retryable: bool = True, status_code: int | None = None) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.status_code = status_code
 
 
 @dataclass
@@ -64,6 +66,10 @@ class OpenAICompatLLM:
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._headers = {"Authorization": f"Bearer {api_key}"}
         self._timeout = timeout
+        self._client = httpx.AsyncClient(timeout=timeout)
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
 
     async def json(self, system: str, user: str) -> tuple[dict[str, Any], Usage]:
         body = {
@@ -73,25 +79,28 @@ class OpenAICompatLLM:
             "temperature": 0.2,
         }
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.post(self._url, headers=self._headers, json=body)
+            response = await self._client.post(self._url, headers=self._headers, json=body)
         except httpx.HTTPError as exc:
             raise LLMError(f"连接模型服务失败（{type(exc).__name__}）。") from None
         if response.status_code in (401, 403):
             raise LLMError("模型 API Key 无效或没有权限。", retryable=False)
         if response.status_code == 429 or response.status_code >= 500:
-            raise LLMError(f"模型服务繁忙（HTTP {response.status_code}）。")
+            raise LLMError(f"模型服务繁忙（HTTP {response.status_code}）。", status_code=response.status_code)
         if response.status_code >= 400:
             raise LLMError(f"模型请求被拒绝（HTTP {response.status_code}）。", retryable=False)
-        payload = response.json()
         try:
+            payload = response.json()
             content = payload["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError):
+        except (ValueError, KeyError, IndexError, TypeError):
             raise LLMError("模型响应结构异常。") from None
+        if not isinstance(content, str):
+            raise LLMError("模型响应结构异常。")
         usage = payload.get("usage") or {}
-        return parse_json(content or ""), Usage(
-            int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
-        )
+        try:
+            tokens = Usage(int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0))
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            raise LLMError("模型用量信息异常。") from None
+        return parse_json(content), tokens
 
 
 class CodexLLM:
@@ -147,6 +156,8 @@ def build_llm(settings: Settings) -> LLM | None:
 
 
 async def call_with_retry(llm: LLM, system: str, user: str, attempts: int = 3) -> tuple[dict[str, Any], Usage]:
+    if attempts < 1:
+        raise ValueError("attempts 必须至少为 1")
     last: LLMError | None = None
     for attempt in range(attempts):
         try:
@@ -155,6 +166,9 @@ async def call_with_retry(llm: LLM, system: str, user: str, attempts: int = 3) -
             last = exc
             if not exc.retryable:
                 break
-            await asyncio.sleep(1.5 * (attempt + 1))
+            if attempt + 1 < attempts:
+                delay = (1.5 * 2 ** attempt + random.uniform(0, 1.5)
+                         if exc.status_code == 429 else 1.5 * (attempt + 1))
+                await asyncio.sleep(delay)
     assert last is not None
     raise last

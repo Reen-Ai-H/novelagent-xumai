@@ -64,6 +64,10 @@ export interface Board {
 }
 export interface ChapterText { index: number; title: string; content: string; words: number }
 export interface RuntimeInfo { provider: string; model: string; ready: boolean }
+// 约 0.7 token/汉字的粗估，不含重试和输出 token，非实际账单。
+export interface AnalysisEstimate {
+  chapters: number; chars: number; calls: number; prompt_tokens_estimate: number;
+}
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -101,6 +105,7 @@ export const api = {
     request<Job>(`/books/${id}/analyze?fresh=${fresh}`, { method: "POST" }),
   cancel: (id: string) => request<Book>(`/books/${id}/cancel`, { method: "POST" }),
   board: (id: string) => request<Board>(`/books/${id}/board`),
+  estimate: (id: string) => request<AnalysisEstimate>(`/books/${id}/estimate`),
   chapter: (id: string, index: number) => request<ChapterText>(`/books/${id}/chapters/${index}`),
   createCard: (id: string, card: Partial<Card> & { kind: CardKind }) =>
     request<Card>(`/books/${id}/cards`, json("POST", card)),
