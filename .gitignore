@@ -34,3 +34,9 @@ playwright-report/
 test-results/
 *.pdf
 *.local.md
+
+# 新版本地数据（SQLite）与前端构建产物
+.xumai_data/
+web/node_modules/
+web/dist/
+.claude/

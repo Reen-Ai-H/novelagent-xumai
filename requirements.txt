@@ -1,9 +1,7 @@
-# Runtime dependencies inferred from current Python imports.
+# 叙脉 · 拆书 后端依赖
 fastapi
 uvicorn[standard]
-langchain-core
-langchain-openai
-langgraph
 pydantic
 pydantic-settings
-python-dotenv
+httpx
+python-multipart

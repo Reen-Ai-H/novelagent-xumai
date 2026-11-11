@@ -1,0 +1,160 @@
+"""唯一的模型出口。管线只调用 LLM.json(system, user)，不关心背后是谁。
+
+三个通道共用同一份提示词：
+- openai / deepseek：OpenAI 兼容的 chat/completions + JSON 模式。
+- codex：调用本机 `codex exec`，使用已登录的 Codex 额度，不需要 API Key。
+错误文本一律脱敏：不含 Key、请求头、提示词或模型原始输出。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+import httpx
+
+from .config import PROVIDER_DEFAULTS, Settings
+
+
+class LLMError(RuntimeError):
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+
+
+@dataclass
+class Usage:
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
+class LLM(Protocol):
+    provider: str
+    model: str
+
+    async def json(self, system: str, user: str) -> tuple[dict[str, Any], Usage]: ...
+
+
+def parse_json(text: str) -> dict[str, Any]:
+    """容忍 ```json 围栏和前后闲话，取最外层对象。"""
+
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        raise LLMError("模型没有返回 JSON 对象。")
+    try:
+        data = json.loads(text[start : end + 1])
+    except json.JSONDecodeError as exc:
+        raise LLMError("模型返回的 JSON 无法解析。") from exc
+    if not isinstance(data, dict):
+        raise LLMError("模型返回的不是 JSON 对象。")
+    return data
+
+
+class OpenAICompatLLM:
+    def __init__(self, provider: str, api_key: str, base_url: str, model: str, timeout: float) -> None:
+        self.provider, self.model = provider, model
+        self._url = base_url.rstrip("/") + "/chat/completions"
+        self._headers = {"Authorization": f"Bearer {api_key}"}
+        self._timeout = timeout
+
+    async def json(self, system: str, user: str) -> tuple[dict[str, Any], Usage]:
+        body = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "response_format": {"type": "json_object"},
+            "temperature": 0.2,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                response = await client.post(self._url, headers=self._headers, json=body)
+        except httpx.HTTPError as exc:
+            raise LLMError(f"连接模型服务失败（{type(exc).__name__}）。") from None
+        if response.status_code in (401, 403):
+            raise LLMError("模型 API Key 无效或没有权限。", retryable=False)
+        if response.status_code == 429 or response.status_code >= 500:
+            raise LLMError(f"模型服务繁忙（HTTP {response.status_code}）。")
+        if response.status_code >= 400:
+            raise LLMError(f"模型请求被拒绝（HTTP {response.status_code}）。", retryable=False)
+        payload = response.json()
+        try:
+            content = payload["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            raise LLMError("模型响应结构异常。") from None
+        usage = payload.get("usage") or {}
+        return parse_json(content or ""), Usage(
+            int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
+        )
+
+
+class CodexLLM:
+    """通过 codex exec 借用本机 Codex 登录态。单次调用较慢，只用于本地调效果。"""
+
+    provider = "codex"
+
+    def __init__(self, model: str, timeout: float) -> None:
+        self.model = model
+        self._timeout = max(timeout, 300.0)
+        self._bin = shutil.which("codex")
+
+    def _run(self, prompt: str) -> str:
+        if not self._bin:
+            raise LLMError("未找到 codex 命令，请先安装并登录 Codex CLI。", retryable=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "last.txt"
+            try:
+                proc = subprocess.run(
+                    [self._bin, "exec", "--model", self.model, "--sandbox", "read-only",
+                     "--skip-git-repo-check", "-c", "model_reasoning_effort=low",
+                     "--output-last-message", str(out), "-"],
+                    input=prompt.encode("utf-8"), capture_output=True, cwd=tmp,
+                    timeout=self._timeout,
+                )
+            except subprocess.TimeoutExpired:
+                raise LLMError("Codex 响应超时。") from None
+            if proc.returncode != 0 or not out.exists():
+                raise LLMError(f"Codex 调用失败（退出码 {proc.returncode}）。")
+            return out.read_text(encoding="utf-8")
+
+    async def json(self, system: str, user: str) -> tuple[dict[str, Any], Usage]:
+        prompt = (
+            f"{system}\n\n不要读取或修改任何文件，不要运行命令。"
+            f"只输出一个 JSON 对象，不要任何解释。\n\n{user}"
+        )
+        return parse_json(await asyncio.to_thread(self._run, prompt)), Usage()
+
+
+def build_llm(settings: Settings) -> LLM | None:
+    provider = settings.resolve_provider()
+    if provider in PROVIDER_DEFAULTS:
+        base_url, model = PROVIDER_DEFAULTS[provider]
+        key = settings.openai_api_key if provider == "openai" else settings.deepseek_api_key
+        return OpenAICompatLLM(
+            provider, key.strip(), settings.llm_base_url.strip() or base_url,
+            settings.llm_model.strip() or model, settings.llm_timeout_seconds,
+        )
+    if provider == "codex":
+        llm = CodexLLM(settings.codex_model, settings.llm_timeout_seconds)
+        return llm if llm._bin else None
+    return None
+
+
+async def call_with_retry(llm: LLM, system: str, user: str, attempts: int = 3) -> tuple[dict[str, Any], Usage]:
+    last: LLMError | None = None
+    for attempt in range(attempts):
+        try:
+            return await llm.json(system, user)
+        except LLMError as exc:
+            last = exc
+            if not exc.retryable:
+                break
+            await asyncio.sleep(1.5 * (attempt + 1))
+    assert last is not None
+    raise last

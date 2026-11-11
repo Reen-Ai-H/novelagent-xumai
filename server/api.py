@@ -1,0 +1,169 @@
+"""HTTP 接口。只做参数校验、归属检查和错误翻译，业务都在 store / ingest / pipeline。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
+
+from . import ingest
+from . import schemas as S
+from .config import settings
+from .store import NotFound, Store
+
+router = APIRouter(prefix="/api")
+
+
+def get_store(request: Request) -> Store:
+    return request.app.state.store
+
+
+def current_user() -> str:
+    """账户体系接入点：T4 完成后改为从会话读取真实用户，其余代码不用动。"""
+
+    return "local"
+
+
+def _404(exc: NotFound) -> HTTPException:
+    return HTTPException(404, "没有找到这部作品或这张卡片。")
+
+
+@router.get("/runtime", response_model=S.RuntimeInfo)
+def runtime(request: Request) -> S.RuntimeInfo:
+    llm = request.app.state.llm
+    return S.RuntimeInfo(provider=getattr(llm, "provider", "unavailable"),
+                         model=getattr(llm, "model", ""), ready=llm is not None)
+
+
+@router.get("/books", response_model=list[S.Book])
+def list_books(store: Store = Depends(get_store), user: str = Depends(current_user)) -> list[S.Book]:
+    return store.list_books(user)
+
+
+@router.post("/books", response_model=S.Book, status_code=201)
+async def import_book(
+    file: UploadFile | None = File(default=None),
+    text: str = Form(default=""),
+    title: str = Form(default=""),
+    author: str = Form(default=""),
+    source_kind: str = Form(default="reference"),
+    store: Store = Depends(get_store),
+    user: str = Depends(current_user),
+) -> S.Book:
+    """导入一本书并切好章节，状态为 draft；确认无误后再调 analyze。"""
+
+    filename = ""
+    try:
+        if file is not None and file.filename:
+            raw = await file.read(settings.max_upload_bytes + 1)
+            if len(raw) > settings.max_upload_bytes:
+                raise ingest.IngestError("文件超过 30MB，请拆分后导入。")
+            filename, text = file.filename, ingest.decode_upload(file.filename, raw)
+        chapters = ingest.split_chapters(text)
+    except ingest.IngestError as exc:
+        raise HTTPException(422, str(exc)) from None
+    book_id = store.create_book(
+        user, title.strip() or ingest.guess_title(filename, text), chapters,
+        author=author.strip(), source_kind="own" if source_kind == "own" else "reference",
+    )
+    return store.get_book(user, book_id)
+
+
+@router.get("/books/{book_id}", response_model=S.Book)
+def get_book(book_id: str, store: Store = Depends(get_store), user: str = Depends(current_user)) -> S.Book:
+    try:
+        return store.get_book(user, book_id)
+    except NotFound as exc:
+        raise _404(exc) from None
+
+
+@router.patch("/books/{book_id}", response_model=S.Book)
+def patch_book(book_id: str, patch: S.BookPatch, store: Store = Depends(get_store),
+               user: str = Depends(current_user)) -> S.Book:
+    try:
+        return store.patch_book(user, book_id, patch)
+    except NotFound as exc:
+        raise _404(exc) from None
+
+
+@router.delete("/books/{book_id}", status_code=204)
+def delete_book(book_id: str, store: Store = Depends(get_store), user: str = Depends(current_user)) -> None:
+    try:
+        store.cancel_job(user, book_id)
+        store.delete_book(user, book_id)
+    except NotFound as exc:
+        raise _404(exc) from None
+
+
+@router.post("/books/{book_id}/analyze", response_model=S.Job)
+def analyze(book_id: str, fresh: bool = False, store: Store = Depends(get_store),
+            user: str = Depends(current_user)) -> S.Job:
+    """排队拆解。fresh=true 时丢弃已缓存的单章结果、整本重读；默认只补未读完的章节。"""
+
+    try:
+        book = store.get_book(user, book_id)
+        if book.is_demo:
+            raise HTTPException(409, "示例作品不附带正文，无法重新拆解。")
+        if fresh and book.status not in ("queued", "analyzing"):
+            store.clear_extractions(book_id)
+        return store.enqueue_job(user, book_id)
+    except NotFound as exc:
+        raise _404(exc) from None
+
+
+@router.post("/books/{book_id}/cancel", response_model=S.Book)
+def cancel(book_id: str, store: Store = Depends(get_store), user: str = Depends(current_user)) -> S.Book:
+    try:
+        store.cancel_job(user, book_id)
+        return store.get_book(user, book_id)
+    except NotFound as exc:
+        raise _404(exc) from None
+
+
+@router.get("/books/{book_id}/board", response_model=S.Board)
+def board(book_id: str, store: Store = Depends(get_store), user: str = Depends(current_user)) -> S.Board:
+    try:
+        return store.board(user, book_id)
+    except NotFound as exc:
+        raise _404(exc) from None
+
+
+@router.get("/books/{book_id}/chapters/{index}", response_model=S.ChapterText)
+def chapter(book_id: str, index: int, store: Store = Depends(get_store),
+            user: str = Depends(current_user)) -> S.ChapterText:
+    try:
+        return store.chapter_text(user, book_id, index)
+    except NotFound as exc:
+        raise _404(exc) from None
+
+
+@router.post("/books/{book_id}/cards", response_model=S.Card, status_code=201)
+def create_card(book_id: str, card: S.Card, store: Store = Depends(get_store),
+                user: str = Depends(current_user)) -> Any:
+    card.id, card.origin, card.user_edited = "", "user", True
+    try:
+        return store.create_card(user, book_id, card)
+    except NotFound as exc:
+        raise _404(exc) from None
+
+
+@router.patch("/books/{book_id}/cards/{card_id}", response_model=S.Card)
+def patch_card(book_id: str, card_id: str, patch: dict[str, Any] = Body(...),
+               store: Store = Depends(get_store), user: str = Depends(current_user)) -> Any:
+    """局部更新：只传要改的字段。合并后按卡片类型整体校验，非法值返回 422。"""
+
+    try:
+        return store.patch_card(user, book_id, card_id, patch)
+    except NotFound as exc:
+        raise _404(exc) from None
+    except ValueError as exc:
+        raise HTTPException(422, "卡片内容不符合格式要求。") from exc
+
+
+@router.delete("/books/{book_id}/cards/{card_id}", status_code=204)
+def delete_card(book_id: str, card_id: str, store: Store = Depends(get_store),
+                user: str = Depends(current_user)) -> None:
+    try:
+        store.delete_card(user, book_id, card_id)
+    except NotFound as exc:
+        raise _404(exc) from None
