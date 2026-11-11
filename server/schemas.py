@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -231,6 +232,21 @@ class ChapterText(Model):
     title: str
     content: str
     words: int
+
+
+class BoardExport(Model):
+    model_config = ConfigDict(extra="forbid")
+    format: Literal["xumai-board"]
+    version: Literal[1]
+    exported_at: datetime
+    board: Board
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def validate_version(cls, value: object) -> int:
+        if type(value) is not int or value != 1:
+            raise ValueError("不支持的备份版本。")
+        return value
 
 
 def _chapter_title(value: object) -> str:

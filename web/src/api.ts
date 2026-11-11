@@ -63,6 +63,7 @@ export interface Board {
   relationships: Relationship[]; plotlines: Plotline[]; events: StoryEvent[];
   foreshadowings: Foreshadowing[]; settings: Setting[];
 }
+export interface BoardExport { format: "xumai-board"; version: 1; exported_at: string; board: Board }
 export interface ChapterText { index: number; title: string; content: string; words: number }
 export interface ChapterPatch { title: string }
 // offset 按 Unicode 字符计数；含 emoji 时请勿直接使用 JS 字符串的 length。
@@ -108,6 +109,12 @@ export const api = {
   books: () => request<Book[]>("/books"),
   book: (id: string) => request<Book>(`/books/${id}`),
   importBook: (form: FormData) => request<Book>("/books", { method: "POST", body: form }),
+  importBoard: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<Book>("/books/import-board", { method: "POST", body: form });
+  },
+  exportUrl: (id: string, format: "md" | "json" = "md") => `/api/books/${encodeURIComponent(id)}/export?format=${format}`,
   patchBook: (id: string, patch: Partial<Pick<Book, "title" | "author" | "source_kind">> & { overview?: Overview }) =>
     request<Book>(`/books/${id}`, json("PATCH", patch)),
   deleteBook: (id: string) => request<void>(`/books/${id}`, { method: "DELETE" }),

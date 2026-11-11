@@ -338,6 +338,8 @@ class Store:
 
     def board(self, owner_id: str, book_id: str) -> S.Board:
         with self._db() as db:
+            # One snapshot: edits cannot interleave the book, chapter and card reads.
+            db.execute("BEGIN")
             book_row = self._book_row(db, owner_id, book_id)
             book = self._book(db, book_row)
             chapters = db.execute(
@@ -366,6 +368,38 @@ class Store:
             foreshadowings=grouped["foreshadowing"],
             settings=grouped["setting"],
         )
+
+    def import_board(self, owner_id: str, board: S.Board) -> str:
+        """保存已校验并重映射 id 的备份；不接续任务、不写正文，完整保留卡片来源。"""
+        book_id, ts = new_id("b"), now()
+        book = board.book
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO books(id,owner_id,title,author,source_kind,status,is_demo,word_count,"
+                "chapter_count,overview,created_at,updated_at) VALUES(?,?,?,?,?,'ready',0,?,?,?,?,?)",
+                (book_id, owner_id, book.title, book.author, book.source_kind,
+                 sum(c.words for c in board.chapters), len(board.chapters),
+                 board.overview.model_dump_json(), ts, ts),
+            )
+            db.executemany(
+                "INSERT INTO chapters(book_id,idx,title,word_count,digest) VALUES(?,?,?,?,?)",
+                [(book_id, c.index, c.title, c.words,
+                  c.model_dump_json(exclude={"index", "title", "words"})) for c in board.chapters],
+            )
+            cards = [*board.characters, *board.relationships, *board.plotlines,
+                     *board.events, *board.foreshadowings, *board.settings]
+            db.executemany(
+                "INSERT INTO cards(id,book_id,kind,sort,data,origin,user_edited,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                [(c.id, book_id, c.kind, i, self._dump(c), c.origin, int(c.user_edited), ts)
+                 for i, c in enumerate(cards)],
+            )
+        return book_id
+
+    def has_text(self, owner_id: str, book_id: str) -> bool:
+        with self._db() as db:
+            self._book_row(db, owner_id, book_id)
+            rows = db.execute("SELECT content FROM chapters WHERE book_id=?", (book_id,))
+            return any(row["content"].strip() for row in rows)
 
     def create_card(self, owner_id: str, book_id: str, card: S.CardBase) -> S.CardBase:
         card_id = card.id or new_id("c")

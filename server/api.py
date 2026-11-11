@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Callable
+from typing import Annotated, Any, Callable, Literal
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Path, Request, UploadFile
+from fastapi.responses import Response
 
-from . import ingest
+from . import ingest, export
 from . import schemas as S
 from .auth import current_user
 from .pipeline.estimate import estimate as estimate_analysis
@@ -70,6 +71,33 @@ async def import_book(
     return book
 
 
+@router.post("/books/import-board", response_model=S.Book, status_code=201)
+async def import_board(request: Request, file: UploadFile = File(...),
+                       store: Store = Depends(get_store), user: str = Depends(current_user)) -> S.Book:
+    raw = await file.read(request.app.state.settings.max_upload_bytes + 1)
+    if len(raw) > request.app.state.settings.max_upload_bytes:
+        raise HTTPException(422, "备份超过上传大小限制。")
+    try:
+        restored = export.restore(raw)
+    except (ValueError, RecursionError):
+        raise HTTPException(422, "备份文件无效，请检查格式、版本和内部引用。") from None
+    book_id = store.import_board(user, restored)
+    return store.get_book(user, book_id)
+
+
+@router.get("/books/{book_id}/export")
+def export_board(book_id: str, response: Response, format: Literal["md", "json"] = "md",
+                 store: Store = Depends(get_store), user: str = Depends(current_user)) -> Response:
+    try:
+        data = store.board(user, book_id)
+    except NotFound as exc:
+        raise _404(exc) from None
+    content = export.markdown(data) if format == "md" else export.envelope(data).model_dump_json(indent=2)
+    return Response(content, media_type="text/markdown" if format == "md" else "application/json",
+                    headers={**dict(response.headers), "Content-Disposition": export.attachment(data.book.title, format),
+                             "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+
+
 @router.get("/books/{book_id}", response_model=S.Book)
 def get_book(book_id: str, store: Store = Depends(get_store), user: str = Depends(current_user)) -> S.Book:
     try:
@@ -103,8 +131,9 @@ def analyze(book_id: str, fresh: bool = False, store: Store = Depends(get_store)
 
     try:
         book = store.get_book(user, book_id)
-        if book.is_demo:
-            raise HTTPException(409, "示例作品不附带正文，无法重新拆解。")
+        if not store.has_text(user, book_id):
+            message = "示例作品不附带正文，无法重新拆解。" if book.is_demo else "这部作品没有正文，无法拆解。"
+            raise HTTPException(409, message)
         if fresh and book.status not in ("queued", "analyzing"):
             store.clear_extractions(book_id)
         return store.enqueue_job(user, book_id)

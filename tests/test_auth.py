@@ -137,6 +137,7 @@ def test_limits_by_ip_and_email(accounts, monkeypatch):
 BOOK_ROUTES = [
     ("GET", "", None), ("PATCH", "", {"title": "changed"}), ("DELETE", "", None),
     ("GET", "/board", None), ("GET", "/estimate", None),
+    ("GET", "/export", None),
     ("POST", "/analyze", None), ("POST", "/cancel", None),
     ("GET", "/chapters/1", None), ("PATCH", "/chapters/1", {"title": "changed"}),
     ("POST", "/chapters/1/merge", None), ("POST", "/chapters/1/split", {"offset": 1}),
@@ -170,6 +171,32 @@ def test_every_book_route_is_isolated(accounts):
         assert other.get("/api/books/" + legacy).status_code == 404
         assert store.board(owner_id, book["id"]).model_dump() == before
         assert store.get_book("local", legacy).title == "原本地作品"
+
+
+def test_anonymous_book_routes_require_login(accounts):
+    with TestClient(accounts, headers=ORIGIN) as client:
+        assert client.get("/api/books").status_code == 401
+        assert client.post("/api/books", data={"text": "测试正文"}).status_code == 401
+        for method, suffix, payload in BOOK_ROUTES:
+            result = client.request(method, "/api/books/missing" + suffix.format(card_id="missing"),
+                                    **({"json": payload} if payload is not None else {}))
+            assert result.status_code == 401, (method, suffix)
+
+
+def test_account_export_import_and_cookie_renewal(accounts):
+    accounts.state.settings.seed_demo = True
+    with TestClient(accounts, headers=ORIGIN) as owner, TestClient(accounts, headers=ORIGIN) as other:
+        owner_id = register(owner).json()["id"]
+        register(other, "other@example.com")
+        book = owner.get("/api/books").json()[0]
+        result = owner.get(f"/api/books/{book['id']}/export?format=json")
+        assert result.status_code == 200
+        assert f"Max-Age={TTL}" in result.headers["set-cookie"]
+        imported = owner.post("/api/books/import-board", files={"file": ("backup.json", result.content)})
+        assert imported.status_code == 201
+        copied = imported.json()["id"]
+        assert accounts.state.store.get_book(owner_id, copied).status == "ready"
+        assert other.get(f"/api/books/{copied}/export").status_code == 404
 
 
 def test_demo_is_per_account(accounts):
