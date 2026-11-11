@@ -1,42 +1,27 @@
-# 忽略所有环境变量文件，但保留无值模板
+# 本地配置与密钥；模板无真实值
 .env*
 !.env.example
-
-# 忽略 Python 虚拟环境目录
+.venv/
 venv/
 env/
-.venv/
 .vscode/
-.codex/config.toml
 .codex/
+.claude/
 
-# 忽略 Python 编译的字节码缓存
+# Python 与工具缓存
 __pycache__/
-*.pyc
+*.py[cod]
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
-# 忽略 macOS 系统生成的隐藏文件
-.DS_Store
-
-# 忽略你的本地大文件数据（比如 RAG 用到的本地文档）
-data/
-.novel_accounts/
-.novel_ai/
-.novel_independent/
-.novel_transactions/
-.novel_memory/
-.novel_projects/
-.novel_deconstruction/
-*.log
-logs/
-playwright-report/
-test-results/
-*.pdf
-*.local.md
-
-# 新版本地数据（SQLite）与前端构建产物
+# 本地数据、日志与构建产物
 .xumai_data/
 web/node_modules/
 web/dist/
-.claude/
+*.log
+logs/
+*.local.md
+.DS_Store
