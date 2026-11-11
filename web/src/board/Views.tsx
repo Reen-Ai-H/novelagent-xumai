@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Character, Foreshadowing, Role, Setting } from "../api";
 import {
-  BEAT_LABEL, FORE_STATUS, PLOT_STATUS, PLOT_TYPE, ROLE_LABEL, ROLE_ORDER, SETTING_LABEL, formatWords,
+  BEAT_LABEL, FORE_STATUS, PLOT_STATUS, PLOT_TYPE, ROLE_LABEL, ROLE_ORDER, SETTING_LABEL, charColor, formatWords,
 } from "../lib";
 import { Ch, Empty, Seal, Tag, useBoard } from "../ui";
 import { RelationGraph } from "./RelationGraph";
@@ -32,9 +32,8 @@ export function OverviewView({ go }: { go: (tab: string) => void }) {
     <>
       <section className="lede">
         <div className="lede-main">
-          <div className="eyebrow">一句话故事</div>
-          <p className="logline">{o.logline || "还没有总结出一句话故事。"}</p>
-          {o.synopsis && <p className="synopsis">{o.synopsis}</p>}
+          <div className="eyebrow">故事梗概</div>
+          <p className="synopsis">{o.synopsis || "还没有梗概。"}</p>
         </div>
         <dl className="lede-side">
           {o.genres.length > 0 && <div><dt>题材</dt><dd className="tags">{o.genres.map((g) => <Tag key={g}>{g}</Tag>)}</dd></div>}
@@ -82,10 +81,11 @@ export function OverviewView({ go }: { go: (tab: string) => void }) {
 
 // ---------- 人物 ----------
 export function CharacterCard({ c }: { c: Character }) {
-  const { board, open } = useBoard();
+  const { board, idx, open } = useBoard();
   const total = board.chapters.length;
   return (
-    <button className="char-card" onClick={() => open(c)}>
+    <button className="char-card" onClick={() => open(c)} style={{ ["--hue" as string]: charColor(c.name, c.role) }}>
+      <span className="cc-ghost" aria-hidden>{idx.glyph.get(c.name)}</span>
       <div className="cc-head">
         <Seal name={c.name} role={c.role} size={52} />
         <div>

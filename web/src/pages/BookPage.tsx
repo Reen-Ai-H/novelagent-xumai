@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, type Board, type Book, type ChapterText } from "../api";
 import { CardDrawer, type DrawerTarget } from "../board/CardDrawer";
+import { BookHero } from "../board/Hero";
 import {
   ChaptersView, CharactersView, ForeshadowView, OverviewView, PlotView, RelationsView, SettingsView,
 } from "../board/Views";
@@ -63,7 +64,13 @@ export function BookPage() {
 
   const { book } = board;
   const hasResult = board.characters.length + board.events.length > 0;
-  const go = (t: string) => { setParams(t === "overview" ? {} : { tab: t }); window.scrollTo({ top: 0 }); };
+  const showBoard = hasResult && !busy;
+  // 切换标签时停在标签栏处，不把人甩回山水页头的顶端。
+  const go = (t: string) => {
+    setParams(t === "overview" ? {} : { tab: t });
+    const bar = document.querySelector<HTMLElement>(".tabs-bar");
+    if (bar && window.scrollY > bar.offsetTop) window.scrollTo({ top: bar.offsetTop });
+  };
 
   async function start(fresh = false) {
     try {
@@ -81,41 +88,37 @@ export function BookPage() {
 
   return (
     <BoardContext.Provider value={ctx}>
-      <header className="book-head">
-        <div className="page">
+      <BookHero
+        key={`${book.id}-${showBoard}`}
+        seed={book.title}
+        compact={!showBoard}
+        tension={showBoard ? board.chapters.map((c) => c.tension) : undefined}
+        title={book.title}
+        logline={showBoard ? board.overview.logline : undefined}
+        meta={<>
+          {book.author && <span>{book.author}</span>}
+          <span>{book.source_kind === "own" ? "我的作品" : "参考作品"}</span>
+          <span>{book.chapter_count} 章</span>
+          <span>{formatWords(book.word_count)}</span>
+          {book.is_demo && <span className="demo">示例</span>}
+        </>}
+        stats={showBoard ? [[board.characters.length, "人物"], [board.relationships.length, "关系"], [board.plotlines.length, "剧情线"], [board.events.length, "事件"], [board.foreshadowings.length, "伏笔"], [board.settings.length, "设定"]] : undefined}
+        top={<>
           <Link to="/" className="back">← 书架</Link>
-          <div className="book-title-row">
-            <div>
-              <h1>{book.title}</h1>
-              <div className="book-meta">
-                {book.author && <span>{book.author}</span>}
-                <span>{book.source_kind === "own" ? "我的作品" : "参考作品"}</span>
-                <span>{book.chapter_count} 章</span>
-                <span>{formatWords(book.word_count)}</span>
-                {book.is_demo && <span className="demo">示例</span>}
-              </div>
-            </div>
-            <div className="book-actions">
-              {hasResult && !busy && !book.is_demo && <button className="btn ghost" onClick={() => confirm("重新拆解会整本重读并重新计费。你手动修改过的卡片会保留。继续吗？") && start(true)}>重新拆解</button>}
-              <button className="btn ghost" onClick={remove}>删除</button>
-            </div>
+          <span className="spacer" />
+          {showBoard && !book.is_demo && <button className="btn glass" onClick={() => confirm("重新拆解会整本重读并重新计费。你手动修改过的卡片会保留。继续吗？") && start(true)}>重新拆解</button>}
+          <button className="btn glass" onClick={remove}>删除</button>
+        </>}
+      />
+      {showBoard && (
+        <nav className="tabs-bar">
+          <div className="page tabs" role="tablist">
+            {TABS.map(([key, label]) => (
+              <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => go(key)}>{label}</button>
+            ))}
           </div>
-          {hasResult && !busy && (
-            <>
-              <div className="stats">
-                {[[board.characters.length, "人物"], [board.relationships.length, "关系"], [board.plotlines.length, "剧情线"], [board.events.length, "事件"], [board.foreshadowings.length, "伏笔"], [board.settings.length, "设定"]].map(([n, label]) => (
-                  <div key={label}><b>{n}</b><span>{label}</span></div>
-                ))}
-              </div>
-              <nav className="tabs" role="tablist">
-                {TABS.map(([key, label]) => (
-                  <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => go(key)}>{label}</button>
-                ))}
-              </nav>
-            </>
-          )}
-        </div>
-      </header>
+        </nav>
+      )}
 
       <main className="page book-body">
         {busy ? <Progress book={book} onCancel={async () => { await api.cancel(id); await reload(); }} />
@@ -176,6 +179,13 @@ function Progress({ book, onCancel }: { book: Book; onCancel: () => void }) {
       <div className="eyebrow">正在拆解</div>
       <h2>{job?.message || "排队中，马上开始"}</h2>
       <div className="bar"><i style={{ width: `${Math.min(percent, 99)}%` }} /></div>
+      {job?.total ? (
+        <div className="cells" aria-label={`已读完 ${job.done} / ${job.total} 章`}>
+          {Array.from({ length: job.total }, (_, i) => (
+            <i key={i} className={i < job.done ? "done" : i < job.done + 4 && reading ? "now" : ""} />
+          ))}
+        </div>
+      ) : null}
       <ol className="stages">
         {STAGES.map(([key, label], i) => (
           <li key={key} className={i < at ? "done" : i === at && job?.status === "running" ? "on" : ""}>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, type Book, type RuntimeInfo } from "../api";
 import { colorOf, formatWords, timeAgo } from "../lib";
+import { Mountains } from "../board/Hero";
 import { Empty, Modal, toast } from "../ui";
 
 const STATUS: Record<Book["status"], string> = {
@@ -24,6 +25,7 @@ export function Library() {
 
   return (
     <>
+      <div className="lib-sky"><Mountains seed="叙脉" height={430} caption={false} /></div>
       <header className="topbar">
         <div className="page">
           <Link to="/" className="brand"><i className="brand-mark" />叙脉</Link>

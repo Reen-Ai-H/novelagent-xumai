@@ -1,7 +1,7 @@
 import type { Beat, Board, CardKind, Character, RelationCategory, Role } from "./api";
 
 // 剧情线与人物共用的一组矿物色：黛蓝、朱砂、松绿、赭黄、藕紫、石青、胭脂、苍灰。
-export const PALETTE = ["#2B4C7E", "#C8452F", "#3F7D6B", "#B8862B", "#7A5C8E", "#2F7F95", "#A8456B", "#6B7280"];
+export const PALETTE = ["#6C9BDB", "#E5553B", "#5FB89A", "#E0B04E", "#B48AD0", "#4FB6CC", "#E07A9E", "#9AA3B2"];
 
 export function hash(text: string): number {
   let h = 0;
@@ -11,7 +11,7 @@ export function hash(text: string): number {
 
 export const colorOf = (key: string) => PALETTE[hash(key) % PALETTE.length];
 // 朱砂留给主角，其余人物从剩下的颜色里取，避免「满纸皆红」。
-const CAST_COLORS = PALETTE.filter((c) => c !== "#C8452F");
+const CAST_COLORS = PALETTE.filter((c) => c !== "#E5553B");
 export const charColor = (name: string, role?: Role) =>
   role === "protagonist" ? "var(--accent)" : CAST_COLORS[hash(name) % CAST_COLORS.length];
 
@@ -25,8 +25,8 @@ export const RELATION_LABEL: Record<RelationCategory, string> = {
   servant: "主仆", rival: "较量", enemy: "敌对", other: "其他",
 };
 export const RELATION_COLOR: Record<RelationCategory, string> = {
-  family: "#8C7B5A", romance: "#C8452F", friend: "#3F7D6B", ally: "#2F7F95", mentor: "#7A5C8E",
-  servant: "#9A9488", rival: "#B8862B", enemy: "#1C1B19", other: "#9A9488",
+  family: "#C9B58A", romance: "#E5553B", friend: "#5FB89A", ally: "#4FB6CC", mentor: "#B48AD0",
+  servant: "#8D8A82", rival: "#E0B04E", enemy: "#F4F1EA", other: "#8D8A82",
 };
 
 export const BEAT_LABEL: Record<Beat, string> = {

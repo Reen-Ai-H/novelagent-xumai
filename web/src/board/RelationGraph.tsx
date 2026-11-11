@@ -90,7 +90,8 @@ export function RelationGraph({ height = 560, compact = false }: { height?: numb
                   onClick={(e) => { e.stopPropagation(); setPicked(node.id === picked ? null : node.id); }}
                   onDoubleClick={() => open(node.c)}
                 >
-                  <circle r={node.r} fill="var(--surface)" stroke={color} strokeWidth={node.id === picked ? 3.5 : 1.8} />
+                  <circle className="rg-halo" r={node.r + 9} fill={color} style={{ animationDelay: `${(node.x % 7) * 0.4}s` }} />
+                  <circle r={node.r} fill="var(--surface)" stroke={color} strokeWidth={node.id === picked ? 3.5 : 1.8} style={{ color }} className="rg-disc" />
                   <text className="rg-char" y={node.r * 0.26} textAnchor="middle" fontSize={node.r * 0.82} fill={color}>
                     {idx.glyph.get(node.c.name)}
                   </text>

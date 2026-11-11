@@ -85,6 +85,11 @@ export function StoryMap() {
           }}
           onClick={() => hover && read(hover)}
         >
+          <defs>
+            <linearGradient id="sm-heat" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#e3bf7c" stopOpacity="0.42" /><stop offset="1" stopColor="#e5553b" stopOpacity="0" />
+            </linearGradient>
+          </defs>
           {hover && <rect className="sm-col" x={x(hover) - col / 2} y={0} width={col} height={layout.height - 22} rx={4} />}
 
           {/* 结构分段 */}
@@ -108,7 +113,7 @@ export function StoryMap() {
           <text className="sm-group" x={0} y={layout.yTension + 14}>张力</text>
           <line className="sm-base" x1={GUTTER} x2={width - PAD_R} y1={base} y2={base} />
           <path className="sm-area" d={area} />
-          <path className="sm-curve" d={curve} />
+          <path className="sm-curve" d={curve} pathLength={1} />
           {hover && <circle className="sm-tension-dot" cx={pts[hover - 1][0]} cy={pts[hover - 1][1]} r={4} />}
 
           {/* 剧情线 */}
@@ -129,15 +134,17 @@ export function StoryMap() {
                 <line className="sm-rail" x1={GUTTER} x2={width - PAD_R} y1={y} y2={y} />
                 {events.length > 0 && (
                   <line
+                    className={line.type === "hidden" ? "sm-line" : "sm-line draw"} pathLength={line.type === "hidden" ? undefined : 1}
                     x1={x(events[0].chapter)} x2={x(events[events.length - 1].chapter)} y1={y} y2={y}
-                    stroke={color} strokeWidth={line.type === "main" ? 3 : 2}
+                    stroke={color} strokeWidth={line.type === "main" ? 3 : 2} style={{ color, animationDelay: `${0.2 + i * 0.12}s` }}
                     strokeDasharray={line.type === "hidden" ? "2 5" : undefined} strokeLinecap="round"
                   />
                 )}
                 {events.map((e) => (
                   <circle
-                    key={e.id} className="sm-dot" cx={x(e.chapter) + spread(events, e)} cy={y} r={2.5 + e.weight * 1.3}
+                    key={e.id} className="sm-dot pop" cx={x(e.chapter) + spread(events, e)} cy={y} r={2.5 + e.weight * 1.3}
                     fill={e.beat === "climax" || e.beat === "turn" ? color : "var(--surface)"} stroke={color}
+                    style={{ color, animationDelay: `${0.3 + i * 0.12 + (e.chapter / n) * 0.9}s` }}
                     onClick={(ev) => { ev.stopPropagation(); open(e); }}
                   >
                     <title>{`第 ${e.chapter} 章 · ${BEAT_LABEL[e.beat]}\n${e.title}`}</title>

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Board, Card, CardKind, Role } from "./api";
 import { charColor, sealChar, type BoardIndex } from "./lib";
 
@@ -83,8 +83,10 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 export function useWidth<T extends HTMLElement>(): [React.RefObject<T>, number] {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!ref.current) return;
+    // 先同步量一次，首帧就有图；之后再跟随尺寸变化。
+    setWidth(Math.floor(ref.current.getBoundingClientRect().width));
     const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
     observer.observe(ref.current);
     return () => observer.disconnect();
