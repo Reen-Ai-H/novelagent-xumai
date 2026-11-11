@@ -180,6 +180,10 @@ class Analysis:
         kept = self.store.kept_cards(self.book_id)
         kept_keys = {(c.kind, _norm(getattr(c, "name", None) or getattr(c, "title", "")))  # type: ignore[attr-defined]
                      for c in kept}
+        # Reuse previous character ids so protected relationships/events keep
+        # pointing at the same people when unedited AI cards are replaced.
+        previous_characters = {_norm(name): cid for name, cid in
+                               self.store.character_ids(self.book_id).items()}
         cards: list[S.CardBase] = []
         ids: dict[str, str] = {}  # 任意称呼 → character id
 
@@ -194,7 +198,7 @@ class Analysis:
             card = _safe(S.Character, raw)
             if card is None or not card.name.strip() or ("character", _norm(card.name)) in kept_keys:
                 continue
-            card.id = new_id("c")
+            card.id = previous_characters.get(_norm(card.name)) or new_id("c")
             for alias in (card.name, *card.aliases):
                 ids.setdefault(_norm(alias), card.id)
             characters.append(card)
@@ -232,12 +236,17 @@ class Analysis:
 
         # 剧情线与事件
         line_of: dict[str, list[str]] = {}
+        kept_lines = {_norm(c.title): c for c in kept if isinstance(c, S.Plotline)}
         for raw in _list(plot, "plotlines"):
             card = _safe(S.Plotline, {**raw, "characters": who(raw.get("characters"))})
-            if card is None or ("plotline", _norm(card.title)) in kept_keys:
+            if card is None:
                 continue
-            card.id = new_id("c")
-            cards.append(card)
+            existing = kept_lines.get(_norm(card.title))
+            if existing:
+                card.id = existing.id
+            else:
+                card.id = new_id("c")
+                cards.append(card)
             for eid in raw.get("events") or []:
                 line_of.setdefault(str(eid), []).append(card.id)
         beats = {str(e.get("id")): e for e in _list(plot, "events")}
@@ -249,12 +258,13 @@ class Analysis:
                 "weight": _clip(meta.get("weight", e.get("weight")), 1, 5, 3),
                 "plotlines": line_of.get(eid, []), "characters": who(e.get("characters")),
             })
-            if card:
+            if card and not any(isinstance(c, S.Event) and c.chapter == card.chapter
+                                and _norm(c.title) == _norm(card.title) for c in kept):
                 card.id = new_id("c")
                 cards.append(card)
 
         # 关系、伏笔、设定
-        seen_pairs: set[frozenset[str]] = set()
+        seen_pairs = {frozenset((c.source, c.target)) for c in kept if isinstance(c, S.Relationship)}
         for raw in _list(threads, "relationships"):
             a, b = ids.get(_norm(raw.get("a"))), ids.get(_norm(raw.get("b")))
             if not a or not b or a == b or frozenset((a, b)) in seen_pairs:
@@ -308,8 +318,12 @@ async def run_job(store: Store, llm: LLM | None, settings: Settings, job_id: str
         logger.info("job %s cancelled", job_id)
     except LLMError as exc:
         _fail(store, job_id, book_id, str(exc))
-    except Exception:  # noqa: BLE001 - worker 必须存活；细节进日志，用户只看到通用提示
-        logger.exception("job %s crashed", job_id)
+    except Exception as exc:  # noqa: BLE001 - worker 必须存活；异常文本可能含正文，只记类型和位置
+        tb = exc.__traceback__
+        while tb and tb.tb_next:
+            tb = tb.tb_next
+        where = f"{tb.tb_frame.f_code.co_filename}:{tb.tb_lineno}" if tb else "?"
+        logger.error("job %s crashed: %s at %s", job_id, type(exc).__name__, where)
         _fail(store, job_id, book_id, "拆解过程出现意外错误，可以直接重试，已读完的章节不会重复计费。")
 
 

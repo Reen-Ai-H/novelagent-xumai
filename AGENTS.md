@@ -11,14 +11,14 @@
 - Codex 任务书：[docs/tasks/README.md](docs/tasks/README.md)
 - 阶段状态：[PROGRESS.md](PROGRESS.md)、[BLOCKED.md](BLOCKED.md)
 
-`docs/` 下其余文件与 `app/`、`core/`、`schemas/`、`frontend/`、旧 `tests/` 属于已被替代的旧版，任务 T1 完成前暂留在仓库里，不要参考、不要修改、不要让新代码依赖它们。
+旧实现已移除；旧版文档在 `docs/history/legacy-v1/`，仅供回溯，不作为现役实现依据。`tests/` 只测试 `server/` 新后端。
 
 ## 技术与命令
 
 - 后端：Python、FastAPI、Pydantic、SQLite（标准库 sqlite3）、httpx；包在 `server/`，入口 `server/main.py`。
 - 前端：React + Vite + TypeScript，在 `web/`。
-- 环境：`uv venv .venv`；`uv pip install --python .venv/Scripts/python.exe -r requirements.txt`（macOS/Linux 用 `.venv/bin/python`）。
-- 测试：`.venv/Scripts/python.exe -m pytest -q`。
+- 环境：`uv venv .venv`；`uv pip install --python .venv/Scripts/python.exe -r requirements-dev.txt`（包含后端依赖和 pytest；macOS/Linux 用 `.venv/bin/python`）。已有指定环境时复用，不重复创建或安装。
+- 测试：`python -m pytest -q`（使用项目虚拟环境解释器）。夹具提供临时 SQLite、假模型与手动任务驱动；不得使用 skip、放宽断言或吞异常制造通过。
 - 静态检查：`python -m compileall -q server`；`cd web && npx tsc --noEmit && npx vite build`；`git diff --check`。
 - 启动：`python -m uvicorn server.main:app --host 127.0.0.1 --port 8000`（先 `cd web && npm run build`）。
 
@@ -28,8 +28,9 @@
 - `.xumai_data/` 是本地数据，禁止删除、批量改写或提交。
 - 用户导入的小说正文只存在本地数据库，不进仓库、不进日志、不进错误信息。
 - 自动化测试使用假模型，不调用真实模型或任何付费服务，不读 `.env`。
+- 模型 HTTP 测试只使用 `httpx.MockTransport`，不发真实网络请求、不调用本机 Codex CLI。
 - 用户改过或手建的卡片，任何自动流程都不得覆盖。
-- 不新增真实支付、分享发布、AI 续写/改写正文或生产部署，除非 `DECISIONS.md` 有新决定。
+- 不新增真实支付、分享发布或生产部署，除非 `DECISIONS.md` 有新决定。
 
 ## 协作与交付
 

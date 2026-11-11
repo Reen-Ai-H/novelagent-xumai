@@ -8,7 +8,6 @@ from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request
 
 from . import ingest
 from . import schemas as S
-from .config import settings
 from .store import NotFound, Store
 
 router = APIRouter(prefix="/api")
@@ -42,6 +41,7 @@ def list_books(store: Store = Depends(get_store), user: str = Depends(current_us
 
 @router.post("/books", response_model=S.Book, status_code=201)
 async def import_book(
+    request: Request,
     file: UploadFile | None = File(default=None),
     text: str = Form(default=""),
     title: str = Form(default=""),
@@ -53,6 +53,7 @@ async def import_book(
     """导入一本书并切好章节，状态为 draft；确认无误后再调 analyze。"""
 
     filename = ""
+    settings = request.app.state.settings
     try:
         if file is not None and file.filename:
             raw = await file.read(settings.max_upload_bytes + 1)

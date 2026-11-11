@@ -347,6 +347,15 @@ class Store:
             ).fetchall()
         return [self._card(r) for r in rows]
 
+    def character_ids(self, book_id: str) -> dict[str, str]:
+        """管线重新拆解时复用人物 id，保留手动卡片中的人物引用。"""
+
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT * FROM cards WHERE book_id=? AND kind='character'", (book_id,)
+            ).fetchall()
+        return {self._card(row).name: row["id"] for row in rows}
+
     # ---------- jobs ----------
 
     def enqueue_job(self, owner_id: str, book_id: str) -> S.Job:

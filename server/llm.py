@@ -46,24 +46,29 @@ def parse_json(text: str) -> dict[str, Any]:
     """容忍 ```json 围栏和前后闲话，取最外层对象。"""
 
     text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        raise LLMError("模型没有返回 JSON 对象。")
     try:
-        data = json.loads(text[start : end + 1])
-    except json.JSONDecodeError as exc:
-        raise LLMError("模型返回的 JSON 无法解析。") from exc
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end <= start:
+            raise LLMError("模型没有返回 JSON 对象。") from None
+        try:
+            data = json.loads(text[start : end + 1])
+        except json.JSONDecodeError:
+            raise LLMError("模型返回的 JSON 无法解析。") from None
     if not isinstance(data, dict):
         raise LLMError("模型返回的不是 JSON 对象。")
     return data
 
 
 class OpenAICompatLLM:
-    def __init__(self, provider: str, api_key: str, base_url: str, model: str, timeout: float) -> None:
+    def __init__(self, provider: str, api_key: str, base_url: str, model: str, timeout: float,
+                 *, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.provider, self.model = provider, model
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._headers = {"Authorization": f"Bearer {api_key}"}
         self._timeout = timeout
+        self._transport = transport
 
     async def json(self, system: str, user: str) -> tuple[dict[str, Any], Usage]:
         body = {
@@ -73,7 +78,7 @@ class OpenAICompatLLM:
             "temperature": 0.2,
         }
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
                 response = await client.post(self._url, headers=self._headers, json=body)
         except httpx.HTTPError as exc:
             raise LLMError(f"连接模型服务失败（{type(exc).__name__}）。") from None
@@ -83,15 +88,21 @@ class OpenAICompatLLM:
             raise LLMError(f"模型服务繁忙（HTTP {response.status_code}）。")
         if response.status_code >= 400:
             raise LLMError(f"模型请求被拒绝（HTTP {response.status_code}）。", retryable=False)
-        payload = response.json()
         try:
+            payload = response.json()
             content = payload["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError):
+            if content is not None and not isinstance(content, str):
+                raise TypeError
+            usage = payload.get("usage")
+            if usage is None:
+                usage = {}
+            if not isinstance(usage, dict):
+                raise TypeError
+            usage = Usage(int(usage.get("prompt_tokens") or 0),
+                          int(usage.get("completion_tokens") or 0))
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise LLMError("模型响应结构异常。") from None
-        usage = payload.get("usage") or {}
-        return parse_json(content or ""), Usage(
-            int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
-        )
+        return parse_json(content or ""), usage
 
 
 class CodexLLM:
@@ -155,6 +166,7 @@ async def call_with_retry(llm: LLM, system: str, user: str, attempts: int = 3) -
             last = exc
             if not exc.retryable:
                 break
-            await asyncio.sleep(1.5 * (attempt + 1))
+            if attempt + 1 < attempts:
+                await asyncio.sleep(1.5 * (attempt + 1))
     assert last is not None
     raise last
