@@ -67,7 +67,9 @@ export interface ChapterText { index: number; title: string; content: string; wo
 export interface ChapterPatch { title: string }
 // offset 按 Unicode 字符计数；含 emoji 时请勿直接使用 JS 字符串的 length。
 export interface ChapterSplit { offset: number; title?: string | null }
-export interface RuntimeInfo { provider: string; model: string; ready: boolean }
+export interface RuntimeInfo { provider: string; model: string; ready: boolean; auth_mode: "local" | "accounts" }
+export interface User { id: string; email: string; created_at: string }
+export interface AuthCredentials { email: string; password: string }
 // 约 0.7 token/汉字的粗估，不含重试和输出 token，非实际账单。
 export interface AnalysisEstimate {
   chapters: number; chars: number; calls: number; prompt_tokens_estimate: number;
@@ -98,6 +100,10 @@ const json = (method: string, data: unknown): RequestInit => ({
 });
 
 export const api = {
+  me: () => request<User>("/auth/me"),
+  register: (data: AuthCredentials) => request<User>("/auth/register", json("POST", data)),
+  login: (data: AuthCredentials) => request<User>("/auth/login", json("POST", data)),
+  logout: () => request<void>("/auth/logout", { method: "POST" }),
   runtime: () => request<RuntimeInfo>("/runtime"),
   books: () => request<Book[]>("/books"),
   book: (id: string) => request<Book>(`/books/${id}`),

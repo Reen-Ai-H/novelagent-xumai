@@ -6,13 +6,13 @@ from server.demo import seed_demo
 
 
 def test_runtime_and_empty_shelf(client):
-    assert client.get("/api/runtime").json() == {"provider": "fake", "model": "offline-test", "ready": True}
+    assert client.get("/api/runtime").json() == {"provider": "fake", "model": "offline-test", "ready": True, "auth_mode": "local"}
     assert client.get("/api/books").json() == []
 
 
 def test_runtime_without_model(client, app):
     app.state.llm = None
-    assert client.get("/api/runtime").json() == {"provider": "unavailable", "model": "", "ready": False}
+    assert client.get("/api/runtime").json() == {"provider": "unavailable", "model": "", "ready": False, "auth_mode": "local"}
 
 
 def test_import_review_analyze_board_flow(client, app, fake_llm):

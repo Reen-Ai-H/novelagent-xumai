@@ -8,6 +8,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Path, R
 
 from . import ingest
 from . import schemas as S
+from .auth import current_user
 from .pipeline.estimate import estimate as estimate_analysis
 from .store import ChapterConflict, ChapterEditError, NotFound, Store
 
@@ -19,12 +20,6 @@ def get_store(request: Request) -> Store:
     return request.app.state.store
 
 
-def current_user() -> str:
-    """账户体系接入点：T4 完成后改为从会话读取真实用户，其余代码不用动。"""
-
-    return "local"
-
-
 def _404(exc: NotFound) -> HTTPException:
     return HTTPException(404, "没有找到这部作品或这张卡片。")
 
@@ -33,7 +28,8 @@ def _404(exc: NotFound) -> HTTPException:
 def runtime(request: Request) -> S.RuntimeInfo:
     llm = request.app.state.llm
     return S.RuntimeInfo(provider=getattr(llm, "provider", "unavailable"),
-                         model=getattr(llm, "model", ""), ready=llm is not None)
+                         model=getattr(llm, "model", ""), ready=llm is not None,
+                         auth_mode=request.app.state.settings.auth_mode)
 
 
 @router.get("/books", response_model=list[S.Book])

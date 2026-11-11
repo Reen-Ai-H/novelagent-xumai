@@ -36,6 +36,12 @@ CREATE TABLE IF NOT EXISTS jobs(
   prompt_tokens INTEGER DEFAULT 0, completion_tokens INTEGER DEFAULT 0,
   provider TEXT DEFAULT '', model TEXT DEFAULT '', created_at TEXT, finished_at TEXT);
 CREATE INDEX IF NOT EXISTS jobs_book ON jobs(book_id, created_at);
+CREATE TABLE IF NOT EXISTS users(
+  id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions(
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
 """
 
 
@@ -157,9 +163,49 @@ class Store:
                            [(w, book_id, i + 1) for i, w in enumerate(words)])
             db.execute("UPDATE books SET word_count=? WHERE id=?", (sum(words), book_id))
 
-    def count_books(self) -> int:
+    def count_books(self, owner_id: str | None = None) -> int:
         with self._db() as db:
+            if owner_id is not None:
+                return db.execute("SELECT COUNT(*) FROM books WHERE owner_id=?", (owner_id,)).fetchone()[0]
             return db.execute("SELECT COUNT(*) FROM books").fetchone()[0]
+
+    # ---------- accounts (never return credential rows through the API) ----------
+
+    def create_user(self, email: str, password_hash: str) -> S.User:
+        user = S.User(id=new_id("u"), email=email, created_at=now())
+        with self._db() as db:
+            db.execute("INSERT INTO users VALUES(?,?,?,?)",
+                       (user.id, email, password_hash, user.created_at))
+        return user
+
+    def user_credentials(self, email: str) -> dict[str, Any] | None:
+        with self._db() as db:
+            row = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+            return dict(row) if row else None
+
+    def create_session(self, token_hash: str, user_id: str, timestamp: int, ttl: int) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM sessions WHERE expires_at<=?", (timestamp,))
+            db.execute("INSERT INTO sessions VALUES(?,?,?,?)",
+                       (token_hash, user_id, timestamp + ttl, timestamp))
+
+    def resolve_session(self, token_hash: str, timestamp: int, ttl: int) -> S.User | None:
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT users.id,users.email,users.created_at FROM sessions JOIN users "
+                "ON users.id=sessions.user_id WHERE token_hash=? AND expires_at>?",
+                (token_hash, timestamp),
+            ).fetchone()
+            if row is None:
+                db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
+                return None
+            db.execute("UPDATE sessions SET expires_at=? WHERE token_hash=?", (timestamp + ttl, token_hash))
+            return S.User(**dict(row))
+
+    def delete_session(self, token_hash: str) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
 
     def patch_book(self, owner_id: str, book_id: str, patch: S.BookPatch) -> S.Book:
         fields = patch.model_dump(exclude_none=True)

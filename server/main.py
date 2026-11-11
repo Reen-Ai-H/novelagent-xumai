@@ -11,10 +11,12 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import router
+from .auth import RateLimiter, protect_request, router as auth_router
 from .config import PROJECT_ROOT, Settings, settings as default_settings
 from .demo import seed_demo
 from .llm import LLM, build_llm
@@ -66,9 +68,18 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, *, work
     app.state.settings = cfg
     app.state.store = Store(cfg.db_path)
     app.state.llm = llm if llm is not None else build_llm(cfg)
-    if cfg.seed_demo:
+    app.state.auth_limiter = RateLimiter()
+    app.middleware("http")(protect_request)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, exc):
+        # FastAPI's default includes rejected input (passwords or novel text).
+        return JSONResponse(status_code=422, content={"detail": "请求内容不符合格式要求。"})
+
+    if cfg.seed_demo and cfg.auth_mode == "local":
         seed_demo(app.state.store)
     app.include_router(router)
+    app.include_router(auth_router)
 
     if (WEB_DIST / "index.html").exists():
         app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")

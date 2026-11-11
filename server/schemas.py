@@ -277,6 +277,27 @@ class RuntimeInfo(Model):
     provider: str
     model: str
     ready: bool
+    auth_mode: Literal["local", "accounts"] = "local"
+
+
+class AuthCredentials(Model):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8, max_length=1024, repr=False)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        import re
+        value = value.strip().lower()
+        if not re.fullmatch(r"[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+", value):
+            raise ValueError("请输入有效的邮箱地址。")
+        return value
+
+
+class User(Model):
+    id: str
+    email: str
+    created_at: str = ""
 
 
 class AnalysisEstimate(Model):

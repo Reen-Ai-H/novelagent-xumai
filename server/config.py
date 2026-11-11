@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     data_dir: Path = Field(default=PROJECT_ROOT / ".xumai_data", validation_alias="XUMAI_DATA_DIR")
     max_upload_bytes: int = 30 * 1024 * 1024
     seed_demo: bool = Field(default=True, validation_alias="XUMAI_SEED_DEMO")
+    auth_mode: Literal["local", "accounts"] = Field(default="local", validation_alias="XUMAI_AUTH_MODE")
+    cookie_secure: bool = Field(default=False, validation_alias="XUMAI_COOKIE_SECURE")
 
     @property
     def db_path(self) -> Path:
