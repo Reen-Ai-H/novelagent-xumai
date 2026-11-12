@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import random
 import re
 import shutil
@@ -113,6 +114,29 @@ class OpenAICompatLLM:
         return parse_json(content), tokens
 
 
+def find_codex() -> str | None:
+    """定位 Codex 可执行文件。
+
+    npm 装的 `codex` 只是一层 Node 启动脚本，它依赖的平台包在 Windows 上容易被升级或
+    杀毒软件弄成半残（脚本还在、二进制找不到）。所以优先直接用包里的原生二进制，
+    找不到再退回脚本。CODEX_BIN 可以强制指定路径。
+    """
+
+    override = os.environ.get("CODEX_BIN", "").strip()
+    if override:
+        return override if Path(override).is_file() else None
+    shim = shutil.which("codex")
+    if not shim:
+        return None
+    package = Path(shim).resolve().parent / "node_modules" / "@openai" / "codex"
+    name = "codex.exe" if os.name == "nt" else "codex"
+    try:
+        native = sorted(package.glob(f"**/vendor/*/bin/{name}")) if package.is_dir() else []
+    except OSError:
+        native = []
+    return str(native[0]) if native else shim
+
+
 class CodexLLM:
     """通过 codex exec 借用本机 Codex 登录态。单次调用较慢，只用于本地调效果。"""
 
@@ -121,7 +145,7 @@ class CodexLLM:
     def __init__(self, model: str, timeout: float) -> None:
         self.model = model
         self._timeout = max(timeout, 300.0)
-        self._bin = shutil.which("codex")
+        self._bin = find_codex()
 
     def _run(self, prompt: str) -> str:
         if not self._bin:
