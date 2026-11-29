@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, type Book, type RuntimeInfo } from "../api";
+import { api, resetDemo, STATIC_DEMO, type Book, type RuntimeInfo } from "../api";
 import { colorOf, formatWords, timeAgo } from "../lib";
 import { Mountains } from "../board/Hero";
 import { Empty, Modal, toast } from "../ui";
@@ -9,19 +9,11 @@ const STATUS: Record<Book["status"], string> = {
   draft: "待拆解", queued: "排队中", analyzing: "拆解中", ready: "", failed: "拆解中断",
 };
 
+/** 独立的书架页（/shelf）。首页底部也嵌着同一个书架。 */
 export function Library() {
-  const [books, setBooks] = useState<Book[] | null>(null);
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const [importing, setImporting] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const load = () => api.books().then(setBooks).catch((e) => setError((e as Error).message));
-    void load();
-    api.runtime().then(setRuntime).catch(() => {});
-    const timer = setInterval(load, 4000); // 让书架上的拆解进度保持新鲜
-    return () => clearInterval(timer);
-  }, []);
+  useEffect(() => { if (!STATIC_DEMO) api.runtime().then(setRuntime).catch(() => {}); }, []);
 
   return (
     <>
@@ -35,48 +27,80 @@ export function Library() {
               <i />{runtime.ready ? `${runtime.provider} · ${runtime.model}` : "尚未配置模型"}
             </span>
           )}
+          {STATIC_DEMO && <span className="runtime demo"><i />在线演示</span>}
         </div>
       </header>
       <main className="page library">
         <section className="hero">
           <div>
-            <h1>把一本小说<em>看透</em></h1>
-            <p>放进一本书——别人的名作，或你自己的稿子。叙脉会读完全文，把人物、关系、剧情线和伏笔摊开在一张图上；之后的每一张卡片，都可以由你改写。</p>
+            <h1>我的<em>书架</em></h1>
+            <p>每一本书都是一张展开的图：人物、关系、剧情线与伏笔。点开任意一本继续看，或者再放一本进来。</p>
           </div>
           <button className="btn primary lg" onClick={() => setImporting(true)}>＋ 导入一本书</button>
         </section>
-
         {runtime && !runtime.ready && (
           <div className="notice">还没有可用的模型，导入后暂时无法拆解。请在项目根目录的 <code>.env</code> 中填写 API Key 后重启服务。</div>
         )}
-        {error && <div className="notice error">{error}</div>}
-
-        {books && books.length > 0 && (
-          <div className="shelf">
-            {books.map((b) => <BookCard key={b.id} book={b} />)}
-            <button className="book-add" onClick={() => setImporting(true)}><span>＋</span>导入一本书</button>
-          </div>
-        )}
-        {books && !books.length && <Empty title="书架还是空的" hint="导入第一本书，几分钟后就能看到它的全貌。" action={<button className="btn primary" onClick={() => setImporting(true)}>导入一本书</button>} />}
-        {!books && !error && <div className="loading">正在整理书架……</div>}
+        <Shelf onImport={() => setImporting(true)} />
       </main>
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
     </>
   );
 }
 
-/** 线装书封面：色纸封皮 + 竖排题签。不用图片，书名本身就是封面。 */
-function BookCard({ book }: { book: Book }) {
+export function Shelf({ onImport }: { onImport: () => void }) {
+  const [books, setBooks] = useState<Book[] | null>(null);
+  const [error, setError] = useState("");
+  const load = () => api.books().then((list) => { setBooks(list); setError(""); }).catch((e) => setError((e as Error).message));
+
+  useEffect(() => {
+    void load();
+    const timer = setInterval(load, 4000); // 让书架上的拆解进度保持新鲜
+    return () => clearInterval(timer);
+  }, []);
+
+  if (error) return <div className="notice error">{error}</div>;
+  if (!books) return <div className="loading">正在整理书架……</div>;
+  if (!books.length) {
+    return (
+      <Empty
+        title="书架还是空的" hint="导入第一本书，几分钟后就能看到它的全貌。"
+        action={STATIC_DEMO
+          ? <button className="btn primary" onClick={async () => { await resetDemo(); void load(); }}>放回示例作品</button>
+          : <button className="btn primary" onClick={onImport}>导入一本书</button>}
+      />
+    );
+  }
+  return (
+    <div className="shelf">
+      {books.map((b, i) => <BookCard key={b.id} book={b} delay={i * 0.06} />)}
+      <button className="book-add" onClick={onImport}><span>＋</span>导入一本书</button>
+    </div>
+  );
+}
+
+/** 线装书封面：色纸封皮 + 竖排题签。不用图片，书名本身就是封面。悬停时随指针微微倾侧。 */
+function BookCard({ book, delay }: { book: Book; delay: number }) {
   const job = book.job;
   const busy = book.status === "queued" || book.status === "analyzing";
   const percent = busy && job?.total ? Math.round((job.done / job.total) * 100) : 0;
+  const [tilt, setTilt] = useState("");
   return (
-    <Link to={`/book/${book.id}`} className="book">
-      <div className="cover" style={{ ["--cover" as string]: colorOf(book.title) }}>
+    <Link
+      to={`/book/${book.id}`} className="book" style={{ animationDelay: `${delay}s` }}
+      onPointerMove={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+        setTilt(`perspective(700px) rotateY(${x * 14}deg) rotateX(${-y * 10}deg) translateY(-8px)`);
+      }}
+      onPointerLeave={() => setTilt("")}
+    >
+      <div className="cover" style={{ ["--cover" as string]: colorOf(book.title), transform: tilt || undefined }}>
         <div className="cover-thread" />
         <div className="cover-slip">{book.title.replace(/[（(].*$/, "").slice(0, 8)}</div>
         {book.is_demo && <span className="cover-flag">示例</span>}
         {busy && <div className="cover-progress"><i style={{ width: `${Math.max(percent, 4)}%` }} /></div>}
+        <div className="cover-sheen" />
       </div>
       <div className="book-info">
         <b>{book.title}</b>
@@ -90,7 +114,31 @@ function BookCard({ book }: { book: Book }) {
   );
 }
 
-function ImportDialog({ onClose }: { onClose: () => void }) {
+export function ImportDialog({ onClose }: { onClose: () => void }) {
+  if (STATIC_DEMO) return <StaticImportNote onClose={onClose} />;
+  return <ImportForm onClose={onClose} />;
+}
+
+function StaticImportNote({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal title="导入一本书" onClose={onClose}>
+      <div className="import">
+        <p className="import-note">这是叙脉的<b>在线演示版</b>：可以浏览和修改示例作品，但不会上传或拆解你的小说——正文只该留在你自己的电脑上。</p>
+        <p className="muted">在本地运行叙脉，就能导入 TXT、Word、PDF、EPUB 或 Markdown，并接入你自己的模型：</p>
+        <pre className="import-code">{`uv venv .venv && uv pip install -r requirements.txt
+cd web && npm install && npm run build && cd ..
+python -m uvicorn server.main:app --port 8000`}</pre>
+      </div>
+      <footer className="drawer-foot">
+        <a className="btn ghost" href="https://github.com/Reen-Ai-H/novelagent-xumai" target="_blank" rel="noreferrer">查看源代码</a>
+        <span className="spacer" />
+        <button className="btn primary" onClick={onClose}>好的</button>
+      </footer>
+    </Modal>
+  );
+}
+
+function ImportForm({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -137,6 +185,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
           onKeyDown={(e) => e.key === "Enter" && input.current?.click()}
         >
           <input ref={input} type="file" accept=".txt,.md,.markdown,.docx,.epub,.pdf" hidden onChange={(e) => pick(e.target.files?.[0])} />
+          <span className="drop-icon" aria-hidden>{file ? "✓" : "↥"}</span>
           {file
             ? <><b>{file.name}</b><small>{(file.size / 1024).toFixed(0)} KB · 点击更换</small></>
             : <><b>把文件拖到这里，或点击选择</b><small>支持 TXT、Word（DOCX）、PDF、EPUB、Markdown，最大 30MB</small></>}
@@ -145,6 +194,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
           <>
             <div className="or">或者直接粘贴正文</div>
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} placeholder="粘贴小说正文。有「第一章」「第 1 回」这样的标题时会自动分章。" />
+            {text.length > 0 && text.trim().length < 50 && <small className="muted">再多贴一些——至少 50 字才能开始。</small>}
           </>
         )}
         <div className="import-row">

@@ -80,6 +80,11 @@ export class ApiError extends Error {
 /** 静态演示站（`vite build --mode pages`）：没有后端，接口由浏览器内的示例数据代答。 */
 export const STATIC_DEMO: boolean = import.meta.env.MODE === "pages";
 
+/** 在线演示版：清空本地保存的修改，恢复示例作品。 */
+export async function resetDemo(): Promise<void> {
+  if (STATIC_DEMO) (await import("./demo/mock")).resetDemo();
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (STATIC_DEMO) {
     const { mockRequest } = await import("./demo/mock");

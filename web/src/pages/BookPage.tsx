@@ -59,7 +59,7 @@ export function BookPage() {
     read: setReading,
   }, [board, reload]);
 
-  if (error) return <div className="page"><Empty title="打不开这部作品" hint={error} action={<Link className="btn primary" to="/">回到书架</Link>} /></div>;
+  if (error) return <div className="page"><Empty title="打不开这部作品" hint={error} action={<Link className="btn primary" to="/shelf">回到书架</Link>} /></div>;
   if (!board || !ctx) return <div className="page"><div className="loading">正在展开……</div></div>;
 
   const { book } = board;
@@ -83,7 +83,7 @@ export function BookPage() {
   async function remove() {
     if (!confirm(`删除《${book.title}》及其全部拆解结果？此操作不可撤销。`)) return;
     await api.deleteBook(id);
-    navigate("/");
+    navigate("/shelf");
   }
 
   return (
@@ -104,7 +104,7 @@ export function BookPage() {
         </>}
         stats={showBoard ? [[board.characters.length, "人物"], [board.relationships.length, "关系"], [board.plotlines.length, "剧情线"], [board.events.length, "事件"], [board.foreshadowings.length, "伏笔"], [board.settings.length, "设定"]] : undefined}
         top={<>
-          <Link to="/" className="back">← 书架</Link>
+          <Link to="/shelf" className="back">← 书架</Link>
           <span className="spacer" />
           {showBoard && !book.is_demo && <button className="btn glass" onClick={() => confirm("重新拆解会整本重读并重新计费。你手动修改过的卡片会保留。继续吗？") && start(true)}>重新拆解</button>}
           <button className="btn glass" onClick={remove}>删除</button>

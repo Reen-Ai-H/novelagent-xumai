@@ -571,3 +571,12 @@ body { background: radial-gradient(1200px 600px at 78% -10%, #1a1d2a 0%, transpa
   .mt-caption { display: none; }
 }
 .cover { background: linear-gradient(90deg, rgba(0, 0, 0, 0.3), transparent 9%), linear-gradient(160deg, color-mix(in srgb, var(--cover) 80%, #000), color-mix(in srgb, var(--cover) 38%, #0b0c10)); }
+
+/* ---------- 书架封面倾侧与导入 ---------- */
+.book .cover { transition: transform 0.18s ease-out, box-shadow 0.3s; will-change: transform; }
+.cover-sheen { position: absolute; inset: 0; background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.16) 50%, transparent 65%); background-size: 250% 100%; background-position: 120% 0; transition: background-position 0.7s; pointer-events: none; }
+.book:hover .cover-sheen { background-position: -20% 0; }
+.drop-icon { font-size: 22px; color: var(--gold); line-height: 1; margin-bottom: 6px; }
+.import-note { font: 500 16px/1.9 var(--serif); color: var(--ink); }
+.import-note b { color: var(--gold); }
+.import-code { margin: 0; padding: 14px 16px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); font: 12.5px/1.8 var(--mono); color: var(--ink-2); white-space: pre-wrap; word-break: break-all; }
