@@ -354,7 +354,9 @@ export const mountainScene = (w: number, h: number, n: number): Scene => {
       });
       ctx.font = `600 ${mobile ? 12 : 13}px ${SERIF}`;
       ctx.fillStyle = "#f8e7bb";
-      ctx.fillText(`第${cnNum(peak + 1)}回 · ${ev(peak + 1)?.title ?? ""}`, px, my - (mobile ? 22 : 32));
+      const label = `第${cnNum(peak + 1)}回 · ${ev(peak + 1)?.title ?? ""}`;
+      const lw = ctx.measureText(label).width;
+      ctx.fillText(label, clamp(px, lw / 2 + 10, W - lw / 2 - 10), my - (mobile ? 22 : 32));
       // 指针所在的那一回
       if (pointer.active && alpha > 0.6 && pointer.x > R.x0 && pointer.x < R.x1 && pointer.y > R.y0 - 40 && pointer.y < R.base + 70) {
         const col = (R.x1 - R.x0) / R.pts.length;

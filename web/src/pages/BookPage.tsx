@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, type Board, type Book, type ChapterText } from "../api";
+import { api, resetDemo, STATIC_DEMO, type Board, type Book, type ChapterText } from "../api";
 import { CardDrawer, type DrawerTarget } from "../board/CardDrawer";
 import { BookHero } from "../board/Hero";
+import { Palette } from "../board/Palette";
+import { Replay } from "../board/Replay";
 import {
   ChaptersView, CharactersView, ForeshadowView, OverviewView, PlotView, RelationsView, SettingsView,
 } from "../board/Views";
@@ -27,6 +29,11 @@ export function BookPage() {
   const [error, setError] = useState("");
   const [target, setTarget] = useState<DrawerTarget | null>(null);
   const [reading, setReading] = useState<number | null>(null);
+  const [palette, setPalette] = useState(false);
+  const [replay, setReplay] = useState(false);
+  const [heroKey, setHeroKey] = useState(0);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const [ink, setInk] = useState({ left: 0, width: 0 });
 
   const reload = useCallback(async () => {
     try {
@@ -59,12 +66,42 @@ export function BookPage() {
     read: setReading,
   }, [board, reload]);
 
+  const hasResult = !!board && board.characters.length + board.events.length > 0;
+  const showBoard = hasResult && !busy;
+
+  // 快捷键：⌘K / Ctrl+K / 「/」搜索，数字键 1–7 切换视图。
+  useEffect(() => {
+    if (!showBoard) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      const typing = el.closest("input, textarea, select, [contenteditable]") || document.querySelector(".scrim, .replay");
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((v) => !v); return; }
+      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "/") { e.preventDefault(); setPalette(true); return; }
+      const n = Number(e.key);
+      if (n >= 1 && n <= TABS.length) setParams(n === 1 ? {} : { tab: TABS[n - 1][0] });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showBoard, setParams]);
+
+  // 标签下方滑动的金线
+  useEffect(() => {
+    const move = () => {
+      const on = tabsRef.current?.querySelector<HTMLElement>("button.on");
+      if (on) setInk({ left: on.offsetLeft, width: on.offsetWidth });
+    };
+    move();
+    window.addEventListener("resize", move);
+    return () => window.removeEventListener("resize", move);
+  }, [tab, showBoard]);
+
   if (error) return <div className="page"><Empty title="打不开这部作品" hint={error} action={<Link className="btn primary" to="/shelf">回到书架</Link>} /></div>;
   if (!board || !ctx) return <div className="page"><div className="loading">正在展开……</div></div>;
 
   const { book } = board;
-  const hasResult = board.characters.length + board.events.length > 0;
-  const showBoard = hasResult && !busy;
+  const edited = board.characters.some((c) => c.user_edited || c.origin === "user")
+    || [...board.relationships, ...board.plotlines, ...board.events, ...board.foreshadowings, ...board.settings].some((c) => c.user_edited || c.origin === "user");
   // 切换标签时停在标签栏处，不把人甩回山水页头的顶端。
   const go = (t: string) => {
     setParams(t === "overview" ? {} : { tab: t });
@@ -89,7 +126,7 @@ export function BookPage() {
   return (
     <BoardContext.Provider value={ctx}>
       <BookHero
-        key={`${book.id}-${showBoard}`}
+        key={`${book.id}-${showBoard}-${heroKey}`}
         seed={book.title}
         compact={!showBoard}
         tension={showBoard ? board.chapters.map((c) => c.tension) : undefined}
@@ -104,18 +141,26 @@ export function BookPage() {
         </>}
         stats={showBoard ? [[board.characters.length, "人物"], [board.relationships.length, "关系"], [board.plotlines.length, "剧情线"], [board.events.length, "事件"], [board.foreshadowings.length, "伏笔"], [board.settings.length, "设定"]] : undefined}
         top={<>
-          <Link to="/shelf" className="back">← 书架</Link>
+          <Link to="/" className="brand sm"><i className="brand-mark" />叙脉</Link>
+          <Link to="/shelf" className="back">书架</Link>
           <span className="spacer" />
+          {showBoard && <button className="btn glass replay-btn" onClick={() => setReplay(true)}><span className="play" aria-hidden />回放拆解</button>}
+          {STATIC_DEMO && edited && <button className="btn glass" onClick={async () => { await resetDemo(); await reload(); toast("已还原为原始示例"); }}>还原示例</button>}
           {showBoard && !book.is_demo && <button className="btn glass" onClick={() => confirm("重新拆解会整本重读并重新计费。你手动修改过的卡片会保留。继续吗？") && start(true)}>重新拆解</button>}
-          <button className="btn glass" onClick={remove}>删除</button>
+          {!(STATIC_DEMO && book.is_demo) && <button className="btn glass" onClick={remove}>删除</button>}
         </>}
       />
       {showBoard && (
         <nav className="tabs-bar">
-          <div className="page tabs" role="tablist">
-            {TABS.map(([key, label]) => (
-              <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => go(key)}>{label}</button>
-            ))}
+          <div className="page tabs-row">
+            <div className="tabs" role="tablist" ref={tabsRef}>
+              {TABS.map(([key, label], i) => (
+                <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => go(key)} title={`快捷键 ${i + 1}`}>{label}</button>
+              ))}
+              <i className="tabs-ink" style={{ transform: `translateX(${ink.left}px)`, width: ink.width }} aria-hidden />
+            </div>
+            <span className="spacer" />
+            <button className="search-btn" onClick={() => setPalette(true)}><span aria-hidden>⌕</span><span className="label">搜索全书</span><kbd>Ctrl K</kbd></button>
           </div>
         </nav>
       )}
@@ -126,6 +171,7 @@ export function BookPage() {
           : (
             <>
               {status === "failed" && <div className="notice error">上一次重新拆解没有完成：{book.job?.error}　<button className="link" onClick={() => start(false)}>继续</button></div>}
+              <div className="tab-pane" key={tab}>
               {tab === "overview" && <OverviewView go={go} />}
               {tab === "characters" && <CharactersView />}
               {tab === "relations" && <RelationsView />}
@@ -133,11 +179,14 @@ export function BookPage() {
               {tab === "foreshadow" && <ForeshadowView />}
               {tab === "settings" && <SettingsView />}
               {tab === "chapters" && <ChaptersView />}
+              </div>
             </>
           )}
       </main>
 
       {target && <CardDrawer key={target.mode === "edit" ? target.card.id : `new-${target.kind}`} target={target} onClose={() => setTarget(null)} />}
+      {palette && <Palette tabs={TABS} go={go} onClose={() => setPalette(false)} />}
+      {replay && <Replay onClose={() => { setReplay(false); setHeroKey((k) => k + 1); window.scrollTo({ top: 0 }); }} />}
       {reading && <Reader bookId={id} index={reading} total={board.chapters.length} onGo={setReading} onClose={() => setReading(null)} />}
     </BoardContext.Provider>
   );
