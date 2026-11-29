@@ -78,6 +78,8 @@ web/  React + Vite + TS ──fetch──▶  server/api.py   HTTP 接口（校�
 - **关系星图**（`RelationGraph.tsx`）：星空底，人物是带光晕的星，圆越大越重要、线越粗越紧密。
 - **角色印**：不用任何头像图片。每人一方印章，取名字中不与他人重复的一个字；主要人物实心，次要人物线框。人物卡角落有同一个字的巨大淡影。
 - **线装书封面**：书架上每本书是深色封皮 + 订线 + 竖排题签，悬停时泛出封皮色的光。
+- **首页字粒场**（`web/src/landing/`）：上千个汉字粒子（预渲染字图集 + Canvas），随滚动在五幕之间重组：字海 → 十八回竖排书页（逐回变金）→ 人物星图（每颗星由该人物的名字与印象聚成，可悬停）→ 张力山脊（月悬最高潮，可沿山脊悬停看每一回）→ 伏笔弧线（埋到收，未收的伸向书外）。所有图形取自示例拆解数据。
+- **作品页交互**：⌘K 搜索面板、拆解回放、标签下滑动的金线、数字键切换视图。
 - **字体**：标题、人名、小说文本用宋体（自托管 Noto Serif SC，按 unicode-range 分片按需加载）；界面用系统黑体；章节号与数字用等宽。
 - **动效原则**：只在「第一次看见」时播放（页头、图表、卡片入场），之后安静；遵守 `prefers-reduced-motion`。关键信息不依赖动画结束才可读的逻辑（动画只做透明度与位移）。
 - 不用：机器人/AI 头像、无信息的装饰图表、满屏渐变霓虹。辉光只给数据线和重点数字。
@@ -90,6 +92,8 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt   # macOS/L
 cd web && npm install && npm run build && cd ..
 .venv/Scripts/python.exe -m uvicorn server.main:app --host 127.0.0.1 --port 8000
 ```
+
+在线演示站：`cd web && npm run build:pages` 产出 `web/dist-pages/`（base `/novelagent-xumai/`），推到 `gh-pages` 分支即发布到 https://reen-ai-h.github.io/novelagent-xumai/ 。演示模式下 `api.ts` 改由 `web/src/demo/mock.ts` 代答。
 
 前端开发：另开终端 `cd web && npm run dev`，访问 5173。检查：`cd web && npx tsc --noEmit && npx vite build`。
 

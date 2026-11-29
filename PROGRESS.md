@@ -1,5 +1,13 @@
 # 当前任务进度
 
+## 路演版前端与在线演示站（2026-11-29）
+
+- 分支：`claude/roadshow-demo`（基于阶段 33 分支，已推送）。
+- 首页重做为滚动叙事（字粒场五幕 + 可当场修改的人物卡 + 管线说明 + 书架），书架移到 `/shelf`；作品页加搜索面板、拆解回放、标签动效与快捷键。
+- 在线演示站：GitHub Pages `gh-pages` 分支，https://reen-ai-h.github.io/novelagent-xumai/ ，纯静态、无后端，只能浏览与修改示例。
+- 真实命令结果：`python -m pytest -q` → 319 passed；`compileall` 通过；`npx tsc --noEmit`、`npx vite build`、`npx vite build --mode pages` 通过；`git diff --check` 通过。浏览器实看 1440×900 与 375×812：首页五幕、改卡片、管线、书架、作品页、回放、搜索，控制台无报错。
+- 未做：未在真实后端模式下用新导入的书跑一遍完整拆解（后端代码未改动）；未开 PR。
+
 ## 阶段 33：收缩为「拆书」并整体重构（进行中，2026-11-11）
 
 - 决策：范围收缩为小说拆解与设定管理，不做 AI 写正文；旧实现整体替代。见 `docs/DECISIONS.md` 最后一节与 `docs/REBUILD.md`。
