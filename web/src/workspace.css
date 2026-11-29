@@ -103,3 +103,6 @@ kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; 
   .rp-counts b { font-size: 26px; }
   .replay { padding: 20px; }
 }
+
+.tabs-row .tabs { min-width: 0; flex: 0 1 auto; scrollbar-width: none; }
+.tabs-row .tabs::-webkit-scrollbar { display: none; }
