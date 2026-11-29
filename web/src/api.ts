@@ -77,7 +77,14 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
+/** 静态演示站（`vite build --mode pages`）：没有后端，接口由浏览器内的示例数据代答。 */
+export const STATIC_DEMO: boolean = import.meta.env.MODE === "pages";
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (STATIC_DEMO) {
+    const { mockRequest } = await import("./demo/mock");
+    return mockRequest<T>(path, init);
+  }
   let response: Response;
   try {
     response = await fetch(`/api${path}`, init);

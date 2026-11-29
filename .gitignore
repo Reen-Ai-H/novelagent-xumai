@@ -21,6 +21,7 @@ htmlcov/
 .xumai_data/
 web/node_modules/
 web/dist/
+web/dist-pages/
 *.log
 logs/
 *.local.md
