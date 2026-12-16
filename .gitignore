@@ -22,6 +22,7 @@ htmlcov/
 web/node_modules/
 web/dist/
 web/dist-pages/
+web/dist-tencent/
 *.log
 logs/
 *.local.md

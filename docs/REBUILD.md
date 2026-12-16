@@ -95,6 +95,15 @@ cd web && npm install && npm run build && cd ..
 
 在线演示站：`cd web && npm run build:pages` 产出 `web/dist-pages/`（base `/novelagent-xumai/`），推到 `gh-pages` 分支即发布到 https://reen-ai-h.github.io/novelagent-xumai/ 。演示模式下 `api.ts` 改由 `web/src/demo/mock.ts` 代答。
 
+腾讯云镜像：https://xvmai-d1grww3kw98852ee1-1327945068.tcloudbaseapp.com/xumai/ 。构建后只上传到 `xumai` 子目录，**不要省略末尾的 `xumai`**，否则会覆盖同一环境根路径上的另一个项目：
+
+```bash
+cd web && npm run build:tencent
+npx --yes --package=@cloudbase/cli tcb hosting deploy dist-tencent xumai -e xvmai-d1grww3kw98852ee1   # 登录失效时先 tcb login
+```
+
+示例作品的地址写在 `web/vite.config.ts` 的 `DEMO_ROUTES`，新增可直接访问的页面时要同步。
+
 前端开发：另开终端 `cd web && npm run dev`，访问 5173。检查：`cd web && npx tsc --noEmit && npx vite build`。
 
 模型配置见 `.env.example`。什么都不配时，若本机装了并登录了 Codex CLI，会自动借用它跑 GPT（慢，仅供调效果）。

@@ -1,5 +1,12 @@
 # 当前任务进度
 
+## 腾讯云静态演示站与分支同步（2026-12-16）
+
+- 腾讯云 CloudBase：https://xvmai-d1grww3kw98852ee1-1327945068.tcloudbaseapp.com/xumai/ ，内容同 GitHub Pages 演示站。新增 `npm run build:tencent`，并为 `/shelf`、`/book/b_demo_hlm` 生成入口文件，直接打开或刷新不再 404。
+- 验证：`npm run build:tencent` 通过；上传 401 个文件全部成功；线上 HTML / JS / CSS 与本地逐项 SHA-256 一致；浏览器实看首页、书架、作品页，无资源加载失败；同一环境根路径的内容部署前后一致。
+- 已推送此前只在本地的 `codex/stage-33-t4-accounts`、`codex/stage-33-t5-export`（尚未合入本分支）。
+- 未做：本轮未跑 pytest（后端未改动）；GitHub Pages 未重新发布；未绑定自定义域名；未开 PR。
+
 ## 路演版前端与在线演示站（2026-11-29）
 
 - 分支：`claude/roadshow-demo`（基于阶段 33 分支，已推送）。
