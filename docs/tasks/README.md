@@ -14,10 +14,10 @@
 
 ## 任务
 
-| 任务 | 分支 | 依赖 |
-| --- | --- | --- |
-| [T1 清理旧实现与测试基建](T1_CLEANUP_AND_TESTS.md) | `codex/stage-33-t1-cleanup-tests` | 无 |
-| [T2 导入增强](T2_INGEST.md) | `codex/stage-33-t2-ingest` | 无 |
-| [T3 管线加固](T3_PIPELINE_HARDENING.md) | `codex/stage-33-t3-pipeline` | 无 |
-| [T4 账户与隔离](T4_ACCOUNTS.md) | `codex/stage-33-t4-accounts` | T1 |
-| [T5 导出](T5_EXPORT.md) | `codex/stage-33-t5-export` | T1 |
+| 任务 | 分支 | 依赖 | 状态 |
+| --- | --- | --- | --- |
+| [T1 清理旧实现与测试基建](T1_CLEANUP_AND_TESTS.md) | `codex/stage-33-t1-cleanup-tests` | 无 | 已合入 |
+| [T2 导入增强](T2_INGEST.md) | `codex/stage-33-t2-ingest` | 无 | 已合入 |
+| [T3 管线加固](T3_PIPELINE_HARDENING.md) | `codex/stage-33-t3-pipeline` | 无 | 已合入 |
+| [T4 账户与隔离](T4_ACCOUNTS.md) | `codex/stage-33-t4-accounts` | T1 | 待审查合入 |
+| [T5 导出](T5_EXPORT.md) | `codex/stage-33-t5-export` | T1 | 待审查合入 |

@@ -1,6 +1,6 @@
 # 叙脉 · 拆书：重构说明（现役）
 
-状态：现役架构与设计事实，2026-11-11 起替代 `PRODUCT_SPEC.md`、`ARCHITECTURE.md`、`DESIGN_SYSTEM.md`、`UX_FLOWS.md`、`ROADMAP.md`。决策来源见 `DECISIONS.md` 最后一节。
+状态：现役架构与设计事实。决策来源见 [DECISIONS.md](DECISIONS.md)。
 
 ## 1. 产品
 
@@ -59,7 +59,7 @@ web/  React + Vite + TS ──fetch──▶  server/api.py   HTTP 接口（校�
 
 ### 接口
 
-`GET /api/runtime` · `GET/POST /api/books` · `GET/PATCH/DELETE /api/books/{id}` · `POST /api/books/{id}/analyze?fresh=` · `POST /api/books/{id}/cancel` · `GET /api/books/{id}/board` · `GET /api/books/{id}/chapters/{n}` · `POST /api/books/{id}/cards` · `PATCH/DELETE /api/books/{id}/cards/{card_id}`
+`GET /api/runtime` · `GET/POST /api/books` · `GET/PATCH/DELETE /api/books/{id}` · `POST /api/books/{id}/analyze?fresh=` · `POST /api/books/{id}/cancel` · `GET /api/books/{id}/estimate` · `GET /api/books/{id}/board` · `GET/PATCH/DELETE /api/books/{id}/chapters/{n}` · `POST /api/books/{id}/chapters/{n}/merge` · `POST /api/books/{id}/chapters/{n}/split` · `POST /api/books/{id}/cards` · `PATCH/DELETE /api/books/{id}/cards/{card_id}`
 
 ## 3. 设计系统「墨夜」
 
@@ -117,7 +117,7 @@ Claude：架构、数据契约、前端、提示词方向、任务书与审查�
 | [T1](tasks/T1_CLEANUP_AND_TESTS.md) | 移除旧实现、后端测试套件、新 CI | 已合入 |
 | [T2](tasks/T2_INGEST.md) | DOCX / EPUB 导入、切章规则与分章修正接口（PDF 由 Claude 补） | 已合入 |
 | [T3](tasks/T3_PIPELINE_HARDENING.md) | 长章切窗、长书分批综合、单章失败隔离、效果评测脚本 | 已合入 |
-| [T4](tasks/T4_ACCOUNTS.md) | 账户、会话与多用户隔离 | 待做 |
-| [T5](tasks/T5_EXPORT.md) | 导出 Markdown / JSON | 待做 |
+| [T4](tasks/T4_ACCOUNTS.md) | 账户、会话与多用户隔离 | 后端候选已完成，待审查合入；界面未接 |
+| [T5](tasks/T5_EXPORT.md) | 导出 Markdown / JSON | 后端候选已完成，待审查合入；界面未接 |
 
 之后（未排期，需另行拍板）：计费与额度、生产部署、「我的作品」增量更新（新增章节只拆新章）。

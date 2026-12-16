@@ -11,7 +11,7 @@
 - Codex 任务书：[docs/tasks/README.md](docs/tasks/README.md)
 - 阶段状态：[PROGRESS.md](PROGRESS.md)、[BLOCKED.md](BLOCKED.md)
 
-旧实现已移除；旧版文档在 `docs/history/legacy-v1/`，仅供回溯，不作为现役实现依据。`tests/` 只测试 `server/` 新后端。
+旧实现与旧版文档均已移除，需要回溯时看 Git 历史（`git show 9e049a9:docs/history/…`），不作为现役实现依据。`tests/` 只测试 `server/` 新后端。
 
 ## 技术与命令
 

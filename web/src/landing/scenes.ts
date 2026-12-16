@@ -47,7 +47,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, max: number): string[
   return lines;
 }
 
-function tooltip(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, title: string, sub: string, body: string, color: string) {
+function tooltip(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, title: string, sub: string, body: string, color: string) {
   const width = Math.min(280, w - 32);
   ctx.font = `13px ${SANS}`;
   const lines = wrap(ctx, body, width - 28).slice(0, 4);
@@ -198,7 +198,7 @@ export const castScene = (w: number, h: number, n: number, G: GlyphOf): Scene =>
   return {
     drift: 2.5,
     targets,
-    overlay: (ctx, { alpha, local, pointer, time, w: W, h: H }: OverlayInfo) => {
+    overlay: (ctx, { alpha, local, pointer, time, w: W }: OverlayInfo) => {
       let hot: CastNode | null = null;
       if (pointer.active && alpha > 0.6) {
         for (const nd of nodes) if (Math.hypot(pointer.x - nd.x, pointer.y - nd.y) < nd.r + 10) hot = nd;
@@ -252,7 +252,7 @@ export const castScene = (w: number, h: number, n: number, G: GlyphOf): Scene =>
         const c = demo.characters[hot.index];
         ctx.globalAlpha = alpha;
         const rel = links.filter((l) => l.source === hot!.id || l.target === hot!.id).length;
-        tooltip(ctx, hot.x, hot.y - hot.r, W, H, c.name, `${c.identity.slice(0, 14)} · ${rel} 段关系`, c.summary, CSS_COLOR[hot.color]);
+        tooltip(ctx, hot.x, hot.y - hot.r, W, c.name, `${c.identity.slice(0, 14)} · ${rel} 段关系`, c.summary, CSS_COLOR[hot.color]);
       }
     },
   };
@@ -312,7 +312,7 @@ export const mountainScene = (w: number, h: number, n: number): Scene => {
   return {
     drift: 0.8,
     targets,
-    overlay: (ctx, { alpha, local, pointer, time, w: W, h: H }) => {
+    overlay: (ctx, { alpha, local, pointer, time, w: W }) => {
       ctx.globalAlpha = alpha;
       // 月亮
       const [px, py] = R.pts[peak];
@@ -371,7 +371,7 @@ export const mountainScene = (w: number, h: number, n: number): Scene => {
         ctx.strokeStyle = "#ecc98a";
         ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(x, y, 5 + Math.sin(time * 0.006), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        tooltip(ctx, x, y, W, H, `第${cnNum(i + 1)}回`, `张力 ${ch.tension}`, ch.summary, "#ecc98a");
+        tooltip(ctx, x, y, W, `第${cnNum(i + 1)}回`, `张力 ${ch.tension}`, ch.summary, "#ecc98a");
       }
     },
   };
@@ -421,7 +421,7 @@ export const foreshadowScene = (w: number, h: number, n: number): Scene => {
   return {
     drift: 0.8,
     targets,
-    overlay: (ctx, { alpha, pointer, time, w: W, h: H }) => {
+    overlay: (ctx, { alpha, pointer, time, w: W }) => {
       ctx.globalAlpha = alpha;
       let hot: Arc | null = null;
       if (pointer.active && alpha > 0.6) {
@@ -475,7 +475,7 @@ export const foreshadowScene = (w: number, h: number, n: number): Scene => {
         const [x, y] = point(hot, 0.5);
         const pay = hot.f.payoffs.map((p) => `第${cnNum(p.chapter)}回`).join("、");
         const sub = `第${cnNum(hot.f.plant.chapter)}回埋下 → ${pay ? pay + "回收" : "尚未回收"}`;
-        tooltip(ctx, x, y, W, H, hot.f.title, sub, hot.f.description, hot.f.status === "resolved" ? "#72c9a9" : hot.f.status === "partial" ? "#ecc98a" : "#ee6247");
+        tooltip(ctx, x, y, W, hot.f.title, sub, hot.f.description, hot.f.status === "resolved" ? "#72c9a9" : hot.f.status === "partial" ? "#ecc98a" : "#ee6247");
       }
     },
   };

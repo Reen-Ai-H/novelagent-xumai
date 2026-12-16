@@ -432,7 +432,6 @@ class Analysis:
 
         # 剧情线与事件
         line_of: dict[str, list[str]] = {}
-        kept_lines = {_norm(c.title): c for c in kept if isinstance(c, S.Plotline)}
         for raw in _list(plot, "plotlines"):
             card = self._safe(S.Plotline, {**raw, "characters": who(raw.get("characters"))})
             if card is None:
